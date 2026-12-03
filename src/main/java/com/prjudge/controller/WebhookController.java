@@ -1,6 +1,9 @@
 package com.prjudge.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.prjudge.security.WebhookSignatureVerifier;
+import org.springframework.http.HttpStatus;
 import com.prjudge.domain.enums.PrStatus;
 import com.prjudge.dto.request.PullRequestIngestRequest;
 import com.prjudge.dto.response.PullRequestResponse;
@@ -25,12 +28,19 @@ public class WebhookController {
 
     private final PullRequestService pullRequestService;
     private final RepositoryRepository repositoryRepository;
+    private final WebhookSignatureVerifier signatureVerifier;
+    private final ObjectMapper objectMapper;
 
     @PostMapping("/github")
     @Operation(summary = "Receive GitHub PR webhook payload")
     public ResponseEntity<?> handleGithubWebhook(
             @RequestHeader(value = "X-GitHub-Event", required = false) String event,
-            @RequestBody JsonNode payload) {
+            @RequestHeader(value = "X-Hub-Signature-256", required = false) String signature,
+            @RequestBody byte[] body) {
+
+        if (!signatureVerifier.verify(body, signature)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Invalid webhook signature");
+        }
 
         log.info("Received GitHub webhook event: {}", event);
 
@@ -39,6 +49,7 @@ public class WebhookController {
         }
 
         try {
+            JsonNode payload = objectMapper.readTree(body);
             JsonNode pr = payload.path("pull_request");
             JsonNode repoNode = payload.path("repository");
             String action = payload.path("action").asText();
@@ -87,7 +98,7 @@ public class WebhookController {
 
         } catch (Exception e) {
             log.error("Error processing webhook", e);
-            return ResponseEntity.badRequest().body("Error: " + e.getMessage());
+            return ResponseEntity.badRequest().body("Unable to process webhook");
         }
     }
 
