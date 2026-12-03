@@ -95,14 +95,14 @@ Large, unreviewed, or risky pull requests are one of the most common sources of 
 ## Local Setup
 
 ### Prerequisites
-- Java 21
+- Java 17
 - Maven 3.9+
 - Docker (optional, for PostgreSQL)
 
 ### Run with H2 (default dev mode)
 
 ```bash
-git clone https://github.com/your-org/pr-judge.git
+git clone https://github.com/enlorik/pr-judge.git
 cd pr-judge
 mvn spring-boot:run
 ```
@@ -156,3 +156,7 @@ Swagger UI: `http://localhost:8080/swagger-ui.html`
 - **ML-based scoring** — train models on historical merge outcomes to improve predictions
 - **RBAC** — more granular role-based access control beyond USER/ADMIN
 An automated pull request scoring engine that evaluates PR risk, review readiness, and merge quality using diff signals, repository rules, and explainable scoring.
+
+## Webhook authentication
+
+Set `GITHUB_WEBHOOK_SECRET` to the same high-entropy secret configured in GitHub. Requests without a valid `X-Hub-Signature-256` header are rejected with HTTP 403, including when no secret is configured. Configure the environment variable in the running service (including containers). Never commit the secret.
