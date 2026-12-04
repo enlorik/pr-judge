@@ -160,3 +160,7 @@ An automated pull request scoring engine that evaluates PR risk, review readines
 ## Webhook authentication
 
 Set `GITHUB_WEBHOOK_SECRET` to the same high-entropy secret configured in GitHub. Requests without a valid `X-Hub-Signature-256` header are rejected with HTTP 403, including when no secret is configured. Configure the environment variable in the running service (including containers). Never commit the secret.
+
+## Production JWT configuration
+
+With the `prod` profile, set `JWT_SECRET` to a cryptographically random secret of at least 32 bytes (for example, generate one with `openssl rand -hex 32`). Startup rejects missing, weak, or known development keys. Rotating the key invalidates existing tokens.
