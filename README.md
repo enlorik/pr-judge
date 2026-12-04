@@ -112,7 +112,10 @@ App starts at `http://localhost:8080`. H2 console at `http://localhost:8080/h2-c
 ### Run with Docker Compose (PostgreSQL)
 
 ```bash
-mvn clean package -DskipTests
+mvn clean package
+# First setup only: generate and securely retain a signing key.
+export JWT_SECRET="$(openssl rand -hex 32)"
+# On subsequent starts, load the same securely stored key instead.
 docker-compose up --build
 ```
 
@@ -160,3 +163,7 @@ An automated pull request scoring engine that evaluates PR risk, review readines
 ## Webhook authentication
 
 Set `GITHUB_WEBHOOK_SECRET` to the same high-entropy secret configured in GitHub. Requests without a valid `X-Hub-Signature-256` header are rejected with HTTP 403, including when no secret is configured. Configure the environment variable in the running service (including containers). Never commit the secret.
+
+## Production JWT configuration
+
+With the `prod` profile, set `JWT_SECRET` to a cryptographically random secret of at least 32 bytes (for example, generate one with `openssl rand -hex 32`). Startup rejects missing, weak, or known development keys. Rotating the key invalidates existing tokens. Docker Compose requires `JWT_SECRET` in its environment and forwards it to the app container; it also forwards `GITHUB_WEBHOOK_SECRET` when configured. Keep both secrets out of version control.

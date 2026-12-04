@@ -15,16 +15,22 @@ import java.util.Date;
 @Component
 public class JwtTokenProvider {
 
-    @Value("${jwt.secret}")
-    private String jwtSecret;
+    private final SecretKey signingKey;
+    private final long jwtExpiration;
 
-    @Value("${jwt.expiration}")
-    private long jwtExpiration;
+    public JwtTokenProvider(@Value("${jwt.secret}") String jwtSecret,
+                            @Value("${jwt.expiration}") long jwtExpiration,
+                            org.springframework.core.env.Environment environment) {
+        if (jwtSecret.isBlank() || (environment.matchesProfiles("prod")
+                && jwtSecret.equals("pr-judge-secret-key-change-in-production-must-be-at-least-256-bits-long"))) {
+            throw new IllegalArgumentException("A non-default JWT signing secret is required");
+        }
+        this.signingKey = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
+        this.jwtExpiration = jwtExpiration;
+    }
 
     private SecretKey getSigningKey() {
-        // Use the raw bytes of the secret string directly as the HMAC key.
-        // The secret should be long enough (>=32 bytes) for HS256.
-        return Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
+        return signingKey;
     }
 
     public String generateToken(UserDetails userDetails) {
