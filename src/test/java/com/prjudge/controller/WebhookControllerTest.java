@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(controllers = WebhookController.class, properties = "GITHUB_WEBHOOK_SECRET=test-only-secret")
-@Import(WebhookSignatureVerifier.class)
+@Import({WebhookSignatureVerifier.class, com.prjudge.config.SecurityConfig.class})
 @MockBean(JpaMetamodelMappingContext.class)
 class WebhookControllerTest {
     @Autowired MockMvc mvc;
@@ -40,7 +40,7 @@ class WebhookControllerTest {
     @Test void unsignedRequestIsRejectedBeforeParsing() throws Exception {
         mvc.perform(post("/api/webhooks/github").contentType(MediaType.APPLICATION_JSON)
                 .header("X-GitHub-Event", "pull_request").content("not json"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isForbidden()).andExpect(content().string("Invalid webhook signature"));
         verifyNoInteractions(service, repositories);
     }
 
