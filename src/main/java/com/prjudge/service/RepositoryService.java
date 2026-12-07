@@ -6,6 +6,7 @@ import com.prjudge.domain.enums.AuditAction;
 import com.prjudge.dto.request.RepositoryRequest;
 import com.prjudge.dto.response.RepositoryResponse;
 import com.prjudge.exception.ResourceNotFoundException;
+import com.prjudge.exception.UnauthorizedException;
 import com.prjudge.repository.RepositoryRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -55,6 +56,7 @@ public class RepositoryService {
     @Transactional
     public RepositoryResponse update(Long id, RepositoryRequest request, String username) {
         Repository repo = getOrThrow(id);
+        requireMutationPermission(repo, username);
         repo.setName(request.getName());
         repo.setOwner(request.getOwner());
         repo.setGithubUrl(request.getGithubUrl());
@@ -66,9 +68,21 @@ public class RepositoryService {
     @Transactional
     public void delete(Long id, String username) {
         Repository repo = getOrThrow(id);
+        requireMutationPermission(repo, username);
         repo.setActive(false);
         repositoryRepository.save(repo);
         log.info("Repository {} soft-deleted by {}", id, username);
+    }
+
+    private void requireMutationPermission(Repository repo, String username) {
+        User actor = userService.findByUsername(username);
+        if ("ADMIN".equals(actor.getRole())) {
+            return;
+        }
+        if (actor.getId() == null || repo.getCreatedBy() == null
+                || !actor.getId().equals(repo.getCreatedBy().getId())) {
+            throw new UnauthorizedException("Repository mutation is not permitted");
+        }
     }
 
     public Repository getOrThrow(Long id) {
