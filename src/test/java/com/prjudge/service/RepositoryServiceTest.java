@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -39,7 +40,7 @@ class RepositoryServiceTest {
         when(users.findByUsername("creator")).thenReturn(user(1L, "creator", "USER"));
         when(users.findByUsername("outsider")).thenReturn(user(2L, "outsider", "USER"));
         when(users.findByUsername("admin")).thenReturn(user(3L, "admin", "ADMIN"));
-        when(repositories.save(repository)).thenReturn(repository);
+        lenient().when(repositories.save(repository)).thenReturn(repository);
     }
 
     @Test
@@ -84,5 +85,37 @@ class RepositoryServiceTest {
         assertThrows(UnauthorizedException.class, () -> service.delete(10L, "outsider"));
         assertTrue(repository.isActive());
         verify(repositories, never()).save(any());
+    }
+    @Test
+    void outsiderCannotReadRepository() {
+        assertThrows(UnauthorizedException.class, () -> service.findById(10L, "outsider"));
+    }
+
+    @Test
+    void creatorAndAdministratorCanReadRepository() {
+        assertEquals(10L, service.findById(10L, "creator").getId());
+        assertEquals(10L, service.findById(10L, "admin").getId());
+    }
+
+    @Test
+    void regularUserListingIsScopedToCreator() {
+        when(repositories.findByCreatedByIdAndActiveTrue(2L)).thenReturn(List.of());
+        assertTrue(service.findAll("outsider").isEmpty());
+        verify(repositories, never()).findByActiveTrue();
+    }
+
+    @Test
+    void administratorCanListAllActiveRepositories() {
+        when(repositories.findByActiveTrue()).thenReturn(List.of(repository));
+        assertEquals(1, service.findAll("admin").size());
+    }
+
+    @Test
+    void missingActorIdCannotListRepositories() {
+        when(users.findByUsername("outsider")).thenReturn(
+                User.builder().username("outsider").role("USER").build());
+        assertThrows(UnauthorizedException.class, () -> service.findAll("outsider"));
+        verify(repositories, never()).findByActiveTrue();
+        verify(repositories, never()).findByCreatedByIdAndActiveTrue(any());
     }
 }
