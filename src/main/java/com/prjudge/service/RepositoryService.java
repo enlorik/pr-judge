@@ -42,21 +42,30 @@ public class RepositoryService {
     }
 
     @Transactional(readOnly = true)
-    public List<RepositoryResponse> findAll() {
-        return repositoryRepository.findByActiveTrue().stream()
+    public List<RepositoryResponse> findAll(String username) {
+        User actor = userService.findByUsername(username);
+        if (!"ADMIN".equals(actor.getRole()) && actor.getId() == null) {
+            throw new UnauthorizedException("Repository access is not permitted");
+        }
+        List<Repository> visible = "ADMIN".equals(actor.getRole())
+                ? repositoryRepository.findByActiveTrue()
+                : repositoryRepository.findByCreatedByIdAndActiveTrue(actor.getId());
+        return visible.stream()
                 .map(this::toResponse)
                 .toList();
     }
 
     @Transactional(readOnly = true)
-    public RepositoryResponse findById(Long id) {
-        return toResponse(getOrThrow(id));
+    public RepositoryResponse findById(Long id, String username) {
+        Repository repo = getOrThrow(id);
+        requireAccessPermission(repo, username);
+        return toResponse(repo);
     }
 
     @Transactional
     public RepositoryResponse update(Long id, RepositoryRequest request, String username) {
         Repository repo = getOrThrow(id);
-        requireMutationPermission(repo, username);
+        requireAccessPermission(repo, username);
         repo.setName(request.getName());
         repo.setOwner(request.getOwner());
         repo.setGithubUrl(request.getGithubUrl());
@@ -68,20 +77,20 @@ public class RepositoryService {
     @Transactional
     public void delete(Long id, String username) {
         Repository repo = getOrThrow(id);
-        requireMutationPermission(repo, username);
+        requireAccessPermission(repo, username);
         repo.setActive(false);
         repositoryRepository.save(repo);
         log.info("Repository {} soft-deleted by {}", id, username);
     }
 
-    private void requireMutationPermission(Repository repo, String username) {
+    private void requireAccessPermission(Repository repo, String username) {
         User actor = userService.findByUsername(username);
         if ("ADMIN".equals(actor.getRole())) {
             return;
         }
         if (actor.getId() == null || repo.getCreatedBy() == null
                 || !actor.getId().equals(repo.getCreatedBy().getId())) {
-            throw new UnauthorizedException("Repository mutation is not permitted");
+            throw new UnauthorizedException("Repository access is not permitted");
         }
     }
 
