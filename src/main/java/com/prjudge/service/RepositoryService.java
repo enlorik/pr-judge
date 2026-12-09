@@ -94,6 +94,29 @@ public class RepositoryService {
         }
     }
 
+    /**
+     * Allows other services (e.g. PullRequestService) to enforce the same
+     * creator-or-admin access rule on a repository they already loaded.
+     */
+    public void assertAccessible(Repository repo, String username) {
+        requireAccessPermission(repo, username);
+    }
+
+    /**
+     * Returns the repository-owner id that listings for this user should be scoped to,
+     * or null if the user is an admin and should see everything.
+     */
+    public Long scopeCreatorIdForListing(String username) {
+        User actor = userService.findByUsername(username);
+        if ("ADMIN".equals(actor.getRole())) {
+            return null;
+        }
+        if (actor.getId() == null) {
+            throw new UnauthorizedException("Repository access is not permitted");
+        }
+        return actor.getId();
+    }
+
     public Repository getOrThrow(Long id) {
         return repositoryRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Repository", id));

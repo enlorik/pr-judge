@@ -18,11 +18,13 @@ public interface PullRequestRepository extends JpaRepository<PullRequestRecord, 
     @Query("SELECT pr FROM PullRequestRecord pr WHERE " +
            "(:repositoryId IS NULL OR pr.repository.id = :repositoryId) AND " +
            "(:status IS NULL OR pr.status = :status) AND " +
-           "(:riskCategory IS NULL OR pr.scoreResult.riskCategory = :riskCategory)")
+           "(:riskCategory IS NULL OR pr.scoreResult.riskCategory = :riskCategory) AND " +
+           "(:creatorId IS NULL OR pr.repository.createdBy.id = :creatorId)")
     Page<PullRequestRecord> findWithFilters(
             @Param("repositoryId") Long repositoryId,
             @Param("status") PrStatus status,
             @Param("riskCategory") RiskCategory riskCategory,
+            @Param("creatorId") Long creatorId,
             Pageable pageable);
 
     boolean existsByPrNumberAndRepositoryId(Integer prNumber, Long repositoryId);

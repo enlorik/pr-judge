@@ -42,6 +42,7 @@ public class PullRequestService {
     @Transactional
     public PullRequestResponse ingest(PullRequestIngestRequest request, String username) {
         Repository repo = repositoryService.getOrThrow(request.getRepositoryId());
+        repositoryService.assertAccessible(repo, username);
 
         if (pullRequestRepository.existsByPrNumberAndRepositoryId(request.getPrNumber(), repo.getId())) {
             throw new ValidationException("PR #" + request.getPrNumber() + " already exists for this repository");
@@ -89,19 +90,26 @@ public class PullRequestService {
     }
 
     @Transactional(readOnly = true)
-    public Page<PullRequestResponse> findAll(Long repositoryId, PrStatus status, RiskCategory riskCategory, Pageable pageable) {
-        return pullRequestRepository.findWithFilters(repositoryId, status, riskCategory, pageable)
+    public Page<PullRequestResponse> findAll(Long repositoryId, PrStatus status, RiskCategory riskCategory, Pageable pageable, String username) {
+        if (repositoryId != null) {
+            repositoryService.assertAccessible(repositoryService.getOrThrow(repositoryId), username);
+        }
+        Long creatorScope = repositoryService.scopeCreatorIdForListing(username);
+        return pullRequestRepository.findWithFilters(repositoryId, status, riskCategory, creatorScope, pageable)
                 .map(this::toResponse);
     }
 
     @Transactional(readOnly = true)
-    public PullRequestResponse findById(Long id) {
-        return toResponse(getOrThrow(id));
+    public PullRequestResponse findById(Long id, String username) {
+        PullRequestRecord pr = getOrThrow(id);
+        repositoryService.assertAccessible(pr.getRepository(), username);
+        return toResponse(pr);
     }
 
     @Transactional
     public ScoreResultResponse rescore(Long id, String username) {
         PullRequestRecord pr = getOrThrow(id);
+        repositoryService.assertAccessible(pr.getRepository(), username);
         List<ChangedFile> files = changedFileRepository.findByPullRequestRecordId(id);
 
         // Delete existing score
@@ -130,7 +138,9 @@ public class PullRequestService {
     }
 
     @Transactional(readOnly = true)
-    public ScoreResultResponse getScore(Long id) {
+    public ScoreResultResponse getScore(Long id, String username) {
+        PullRequestRecord pr = getOrThrow(id);
+        repositoryService.assertAccessible(pr.getRepository(), username);
         ScoreResult score = scoreResultRepository.findByPullRequestRecordId(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Score for PR", id));
         return toScoreResponse(score);

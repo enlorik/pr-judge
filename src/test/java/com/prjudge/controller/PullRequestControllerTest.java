@@ -108,7 +108,7 @@ class PullRequestControllerTest {
     @Test
     @WithMockUser(username = "testuser")
     void getPullRequestById_shouldReturn200() throws Exception {
-        given(pullRequestService.findById(1L)).willReturn(buildPrResponse(1L));
+        given(pullRequestService.findById(1L, "testuser")).willReturn(buildPrResponse(1L));
 
         mockMvc.perform(get("/api/pull-requests/1"))
                 .andExpect(status().isOk())
@@ -131,7 +131,7 @@ class PullRequestControllerTest {
                 .updatedAt(Instant.now())
                 .build();
 
-        given(pullRequestService.getScore(1L)).willReturn(score);
+        given(pullRequestService.getScore(1L, "testuser")).willReturn(score);
 
         mockMvc.perform(get("/api/pull-requests/1/score"))
                 .andExpect(status().isOk())

@@ -1,0 +1,127 @@
+package com.prjudge.service;
+
+import com.prjudge.domain.entity.PullRequestRecord;
+import com.prjudge.domain.entity.Repository;
+import com.prjudge.domain.enums.PrStatus;
+import com.prjudge.dto.request.PullRequestIngestRequest;
+import com.prjudge.exception.UnauthorizedException;
+import com.prjudge.repository.ChangedFileRepository;
+import com.prjudge.repository.PullRequestRepository;
+import com.prjudge.repository.ScoreReasonRepository;
+import com.prjudge.repository.ScoreResultRepository;
+import com.prjudge.scoring.ScoringEngine;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+class PullRequestServiceTest {
+
+    private final PullRequestRepository pullRequests = mock(PullRequestRepository.class);
+    private final ChangedFileRepository changedFiles = mock(ChangedFileRepository.class);
+    private final ScoreResultRepository scoreResults = mock(ScoreResultRepository.class);
+    private final ScoreReasonRepository scoreReasons = mock(ScoreReasonRepository.class);
+    private final RepositoryService repositoryService = mock(RepositoryService.class);
+    private final ScoringEngine scoringEngine = mock(ScoringEngine.class);
+    private final AuditLogService auditLogService = mock(AuditLogService.class);
+
+    private final PullRequestService service = new PullRequestService(
+            pullRequests, changedFiles, scoreResults, scoreReasons, repositoryService, scoringEngine, auditLogService);
+
+    private Repository repo;
+    private PullRequestRecord record;
+
+    private Repository repo(long id) {
+        Repository r = Repository.builder().name("repo").owner("owner").active(true).build();
+        r.setId(id);
+        return r;
+    }
+
+    @BeforeEach
+    void setUp() {
+        repo = repo(5L);
+        record = PullRequestRecord.builder()
+                .prNumber(1).title("t").status(PrStatus.OPEN).repository(repo).build();
+        record.setId(10L);
+        when(pullRequests.findById(10L)).thenReturn(Optional.of(record));
+    }
+
+    @Test
+    void findByIdDeniedWhenNotAccessible() {
+        doThrow(new UnauthorizedException("nope")).when(repositoryService).assertAccessible(repo, "outsider");
+        assertThrows(UnauthorizedException.class, () -> service.findById(10L, "outsider"));
+    }
+
+    @Test
+    void findByIdAllowedWhenAccessible() {
+        assertEquals(10L, service.findById(10L, "creator").getId());
+        verify(repositoryService).assertAccessible(repo, "creator");
+    }
+
+    @Test
+    void getScoreDeniedWhenNotAccessible() {
+        doThrow(new UnauthorizedException("nope")).when(repositoryService).assertAccessible(repo, "outsider");
+        assertThrows(UnauthorizedException.class, () -> service.getScore(10L, "outsider"));
+        verify(scoreResults, never()).findByPullRequestRecordId(any());
+    }
+
+    @Test
+    void rescoreDeniedWhenNotAccessible() {
+        doThrow(new UnauthorizedException("nope")).when(repositoryService).assertAccessible(repo, "outsider");
+        assertThrows(UnauthorizedException.class, () -> service.rescore(10L, "outsider"));
+        verify(changedFiles, never()).findByPullRequestRecordId(any());
+    }
+
+    @Test
+    void ingestDeniedWhenRepositoryNotAccessible() {
+        when(repositoryService.getOrThrow(5L)).thenReturn(repo);
+        doThrow(new UnauthorizedException("nope")).when(repositoryService).assertAccessible(repo, "outsider");
+
+        PullRequestIngestRequest request = new PullRequestIngestRequest();
+        request.setRepositoryId(5L);
+        request.setPrNumber(99);
+        request.setTitle("New PR");
+
+        assertThrows(UnauthorizedException.class, () -> service.ingest(request, "outsider"));
+        verify(pullRequests, never()).save(any());
+    }
+
+    @Test
+    void findAllScopesQueryToAdministratorsNullCreatorId() {
+        when(repositoryService.scopeCreatorIdForListing("admin")).thenReturn(null);
+        when(pullRequests.findWithFilters(any(), any(), any(), any(), any()))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        service.findAll(null, null, null, PageRequest.of(0, 20), "admin");
+
+        verify(pullRequests).findWithFilters(null, null, null, null, PageRequest.of(0, 20));
+    }
+
+    @Test
+    void findAllScopesQueryToRegularUsersOwnedRepos() {
+        when(repositoryService.scopeCreatorIdForListing("creator")).thenReturn(1L);
+        when(pullRequests.findWithFilters(any(), any(), any(), any(), any()))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        service.findAll(null, null, null, PageRequest.of(0, 20), "creator");
+
+        verify(pullRequests).findWithFilters(null, null, null, 1L, PageRequest.of(0, 20));
+    }
+
+    @Test
+    void findAllWithExplicitRepositoryIdChecksAccessFirst() {
+        when(repositoryService.getOrThrow(5L)).thenReturn(repo);
+        doThrow(new UnauthorizedException("nope")).when(repositoryService).assertAccessible(repo, "outsider");
+
+        assertThrows(UnauthorizedException.class,
+                () -> service.findAll(5L, null, null, PageRequest.of(0, 20), "outsider"));
+        verify(pullRequests, never()).findWithFilters(any(), any(), any(), any(), any());
+    }
+}

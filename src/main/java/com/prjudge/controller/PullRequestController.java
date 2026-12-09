@@ -43,20 +43,21 @@ public class PullRequestController {
             @RequestParam(required = false) Long repositoryId,
             @RequestParam(required = false) PrStatus status,
             @RequestParam(required = false) RiskCategory riskCategory,
-            @PageableDefault(size = 20) Pageable pageable) {
-        return ResponseEntity.ok(pullRequestService.findAll(repositoryId, status, riskCategory, pageable));
+            @PageableDefault(size = 20) Pageable pageable,
+            @AuthenticationPrincipal UserDetails userDetails) {
+        return ResponseEntity.ok(pullRequestService.findAll(repositoryId, status, riskCategory, pageable, userDetails.getUsername()));
     }
 
     @GetMapping("/{id}")
     @Operation(summary = "Get a pull request by ID")
-    public ResponseEntity<PullRequestResponse> findById(@PathVariable Long id) {
-        return ResponseEntity.ok(pullRequestService.findById(id));
+    public ResponseEntity<PullRequestResponse> findById(@PathVariable Long id, @AuthenticationPrincipal UserDetails userDetails) {
+        return ResponseEntity.ok(pullRequestService.findById(id, userDetails.getUsername()));
     }
 
     @GetMapping("/{id}/score")
     @Operation(summary = "Get the score for a pull request")
-    public ResponseEntity<ScoreResultResponse> getScore(@PathVariable Long id) {
-        return ResponseEntity.ok(pullRequestService.getScore(id));
+    public ResponseEntity<ScoreResultResponse> getScore(@PathVariable Long id, @AuthenticationPrincipal UserDetails userDetails) {
+        return ResponseEntity.ok(pullRequestService.getScore(id, userDetails.getUsername()));
     }
 
     @PostMapping("/{id}/score")
