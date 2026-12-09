@@ -125,6 +125,8 @@ public class PullRequestService {
 
     @Transactional
     public ScoreResultResponse override(Long id, ScoreOverrideRequest request, String username) {
+        PullRequestRecord pr = getOrThrow(id);
+        repositoryService.requireAccessPermission(pr.getRepository(), username);
         ScoreResult score = scoreResultRepository.findByPullRequestRecordId(id)
                 .orElseThrow(() -> new ResourceNotFoundException("ScoreResult for PR", id));
         score.setOverridden(true);

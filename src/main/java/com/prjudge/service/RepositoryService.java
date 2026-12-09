@@ -83,7 +83,7 @@ public class RepositoryService {
         log.info("Repository {} soft-deleted by {}", id, username);
     }
 
-    private void requireAccessPermission(Repository repo, String username) {
+    void requireAccessPermission(Repository repo, String username) {
         User actor = userService.findByUsername(username);
         if ("ADMIN".equals(actor.getRole())) {
             return;
