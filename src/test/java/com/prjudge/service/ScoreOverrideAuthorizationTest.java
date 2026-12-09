@@ -22,13 +22,20 @@ class ScoreOverrideAuthorizationTest {
             scores, reasons, repositories, mock(ScoringEngine.class), audit);
 
     private void setup(Long actorId, String role, User creator) {
-        Repository repo = Repository.builder().id(10L).createdBy(creator).build();
-        when(prs.findById(20L)).thenReturn(Optional.of(PullRequestRecord.builder().id(20L).repository(repo).build()));
-        when(users.findByUsername("actor")).thenReturn(User.builder().id(actorId).role(role).build());
+        Repository repo = Repository.builder().createdBy(creator).build();
+        repo.setId(10L);
+        PullRequestRecord pr = PullRequestRecord.builder().repository(repo).build();
+        pr.setId(20L);
+        when(prs.findById(20L)).thenReturn(Optional.of(pr));
+        User actor = User.builder().role(role).build();
+        actor.setId(actorId);
+        when(users.findByUsername("actor")).thenReturn(actor);
     }
 
     private User creator() {
-        return User.builder().id(1L).role("USER").build();
+        User creator = User.builder().role("USER").build();
+        creator.setId(1L);
+        return creator;
     }
 
     private void assertDenied() {
@@ -52,7 +59,8 @@ class ScoreOverrideAuthorizationTest {
     }
 
     private void assertAllowed() {
-        ScoreResult score = ScoreResult.builder().id(30L).build();
+        ScoreResult score = ScoreResult.builder().riskScore(10.0).reviewReadinessScore(90.0).build();
+        score.setId(30L);
         when(scores.findByPullRequestRecordId(20L)).thenReturn(Optional.of(score));
         when(scores.save(score)).thenReturn(score);
         when(reasons.findByScoreResultId(30L)).thenReturn(List.of());
