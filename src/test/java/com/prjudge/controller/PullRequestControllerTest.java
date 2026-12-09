@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.prjudge.domain.entity.*;
 import com.prjudge.domain.enums.*;
 import com.prjudge.dto.request.PullRequestIngestRequest;
+import com.prjudge.dto.request.ScoreOverrideRequest;
 import com.prjudge.dto.response.PullRequestResponse;
 import com.prjudge.dto.response.ScoreResultResponse;
 import com.prjudge.security.JwtTokenProvider;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.jpa.mapping.JpaMetamodelMappingContext;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
@@ -28,6 +30,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(PullRequestController.class)
+@Import(com.prjudge.config.SecurityConfig.class)
 @MockBean(JpaMetamodelMappingContext.class)
 class PullRequestControllerTest {
 
@@ -151,8 +154,49 @@ class PullRequestControllerTest {
     }
 
     @Test
-    void accessWithoutAuth_shouldReturn401() throws Exception {
+    void accessWithoutAuth_shouldReturn403() throws Exception {
         mockMvc.perform(get("/api/pull-requests"))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(username = "testuser", roles = {"USER"})
+    void overrideAsUser_shouldReturn403() throws Exception {
+        ScoreOverrideRequest request = new ScoreOverrideRequest();
+        request.setOverrideNote("Looks fine despite the flags");
+
+        mockMvc.perform(post("/api/pull-requests/1/override")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(username = "admin", roles = {"ADMIN"})
+    void overrideAsAdmin_shouldReturn200() throws Exception {
+        ScoreOverrideRequest request = new ScoreOverrideRequest();
+        request.setOverrideNote("Looks fine despite the flags");
+
+        given(pullRequestService.override(eq(1L), any(), eq("admin")))
+                .willReturn(ScoreResultResponse.builder()
+                        .id(1L)
+                        .riskScore(25.0)
+                        .reviewReadinessScore(85.0)
+                        .riskCategory(RiskCategory.SAFE)
+                        .mergeRecommendation(MergeRecommendation.MERGE)
+                        .overridden(true)
+                        .overrideNote(request.getOverrideNote())
+                        .reasons(List.of())
+                        .createdAt(Instant.now())
+                        .updatedAt(Instant.now())
+                        .build());
+
+        mockMvc.perform(post("/api/pull-requests/1/override")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.overridden").value(true));
     }
 }

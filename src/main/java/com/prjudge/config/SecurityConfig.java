@@ -69,6 +69,7 @@ public class SecurityConfig {
                 .requestMatchers("/h2-console/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/scoring-rules/**").hasAnyRole("USER", "ADMIN")
                 .requestMatchers("/api/scoring-rules/**").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/pull-requests/*/override").hasRole("ADMIN")
                 .anyRequest().authenticated()
             )
             .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()))
