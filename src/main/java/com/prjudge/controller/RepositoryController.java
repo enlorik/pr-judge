@@ -33,15 +33,15 @@ public class RepositoryController {
     }
 
     @GetMapping
-    @Operation(summary = "List all active repositories")
-    public ResponseEntity<List<RepositoryResponse>> findAll() {
-        return ResponseEntity.ok(repositoryService.findAll());
+    @Operation(summary = "List accessible active repositories")
+    public ResponseEntity<List<RepositoryResponse>> findAll(@AuthenticationPrincipal UserDetails userDetails) {
+        return ResponseEntity.ok(repositoryService.findAll(userDetails.getUsername()));
     }
 
     @GetMapping("/{id}")
     @Operation(summary = "Get repository by ID")
-    public ResponseEntity<RepositoryResponse> findById(@PathVariable Long id) {
-        return ResponseEntity.ok(repositoryService.findById(id));
+    public ResponseEntity<RepositoryResponse> findById(@PathVariable Long id, @AuthenticationPrincipal UserDetails userDetails) {
+        return ResponseEntity.ok(repositoryService.findById(id, userDetails.getUsername()));
     }
 
     @PutMapping("/{id}")
