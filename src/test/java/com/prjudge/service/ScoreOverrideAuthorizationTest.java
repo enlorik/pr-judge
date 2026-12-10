@@ -40,7 +40,7 @@ class ScoreOverrideAuthorizationTest {
 
     private void assertDenied() {
         assertThrows(UnauthorizedException.class, () -> service.override(20L, new ScoreOverrideRequest(), "actor"));
-        verifyNoInteractions(scores, reasons, audit);
+        verifyNoInteractions(prs, scores, reasons, audit);
     }
 
     @Test void outsiderCannotOverride() {
@@ -69,9 +69,23 @@ class ScoreOverrideAuthorizationTest {
         verify(scores).save(score);
     }
 
-    @Test void creatorCanOverride() {
+    @Test void creatorCannotOverride() {
         setup(1L, "USER", creator());
-        assertAllowed();
+        assertDenied();
+    }
+
+    @Test void administratorWithoutIdCannotOverride() {
+        setup(null, "ADMIN", creator());
+        assertDenied();
+    }
+
+    @Test void missingRoleCannotOverride() {
+        setup(1L, null, creator());
+        assertDenied();
+    }
+
+    @Test void missingActorCannotOverride() {
+        assertDenied();
     }
 
     @Test void administratorCanOverride() {
