@@ -83,6 +83,13 @@ public class RepositoryService {
         log.info("Repository {} soft-deleted by {}", id, username);
     }
 
+    void requireAdministrator(String username) {
+        User actor = userService.findByUsername(username);
+        if (actor == null || actor.getId() == null || !"ADMIN".equals(actor.getRole())) {
+            throw new UnauthorizedException("Score override requires administrator access");
+        }
+    }
+
     void requireAccessPermission(Repository repo, String username) {
         User actor = userService.findByUsername(username);
         if ("ADMIN".equals(actor.getRole())) {
