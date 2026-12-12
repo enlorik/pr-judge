@@ -124,4 +124,23 @@ class PullRequestServiceTest {
                 () -> service.findAll(5L, null, null, PageRequest.of(0, 20), "outsider"));
         verify(pullRequests, never()).findWithFilters(any(), any(), any(), any(), any());
     }
+
+    @Test
+    void overrideRejectsInvalidActorsBeforeReadingOrWritingScores() {
+        var users = mock(UserService.class);
+        var guard = new RepositoryService(mock(com.prjudge.repository.RepositoryRepository.class), users, auditLogService);
+        var guarded = new PullRequestService(pullRequests, changedFiles, scoreResults, scoreReasons,
+                guard, scoringEngine, auditLogService);
+        var owner = com.prjudge.domain.entity.User.builder().username("owner").role("USER").build();
+        owner.setId(1L);
+        repo.setCreatedBy(owner);
+        when(users.findByUsername("owner")).thenReturn(owner);
+        when(users.findByUsername("invalid-admin")).thenReturn(
+                com.prjudge.domain.entity.User.builder().username("invalid-admin").role("ADMIN").build());
+        var request = new com.prjudge.dto.request.ScoreOverrideRequest();
+        for (String actor : new String[]{"owner", "invalid-admin", "missing", "", null}) {
+            assertThrows(UnauthorizedException.class, () -> guarded.override(10L, request, actor));
+        }
+        verifyNoInteractions(pullRequests, scoreResults, scoreReasons, auditLogService, scoringEngine);
+    }
 }
