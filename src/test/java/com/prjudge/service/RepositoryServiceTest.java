@@ -118,4 +118,48 @@ class RepositoryServiceTest {
         verify(repositories, never()).findByActiveTrue();
         verify(repositories, never()).findByCreatedByIdAndActiveTrue(any());
     }
+    private void assertInvalidActorDenied(String username) {
+        assertThrows(UnauthorizedException.class, () -> service.create(request, username));
+        assertThrows(UnauthorizedException.class, () -> service.findAll(username));
+        assertThrows(UnauthorizedException.class, () -> service.scopeCreatorIdForListing(username));
+        assertThrows(UnauthorizedException.class, () -> service.assertAccessible(repository, username));
+        assertThrows(UnauthorizedException.class, () -> service.findById(10L, username));
+        assertThrows(UnauthorizedException.class, () -> service.update(10L, request, username));
+        assertThrows(UnauthorizedException.class, () -> service.delete(10L, username));
+        verify(repositories, never()).save(any());
+        verify(repositories, never()).findByActiveTrue();
+        verify(repositories, never()).findByCreatedByIdAndActiveTrue(any());
+        assertTrue(repository.isActive());
+        assertEquals("original", repository.getName());
+    }
+
+    @Test
+    void invalidAdministratorCannotAccessRepositories() {
+        when(users.findByUsername("admin")).thenReturn(
+                User.builder().username("admin").role("ADMIN").build());
+        assertInvalidActorDenied("admin");
+    }
+
+    @Test
+    void missingActorCannotAccessRepositories() {
+        assertInvalidActorDenied("missing");
+    }
+
+    @Test
+    void unknownRoleCannotAccessEvenOwnedRepository() {
+        when(users.findByUsername("creator")).thenReturn(user(1L, "creator", "UNKNOWN"));
+        assertInvalidActorDenied("creator");
+    }
+
+    @Test
+    void blankActorCannotAccessRepositories() {
+        assertInvalidActorDenied(" ");
+    }
+
+    @Test
+    void deletedActorCannotAccessRepositories() {
+        when(users.findByUsername("missing")).thenThrow(
+                new com.prjudge.exception.ResourceNotFoundException("User not found"));
+        assertInvalidActorDenied("missing");
+    }
 }

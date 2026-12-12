@@ -26,7 +26,7 @@ public class RepositoryService {
 
     @Transactional
     public RepositoryResponse create(RepositoryRequest request, String username) {
-        User user = userService.findByUsername(username);
+        User user = requireActor(username);
         Repository repo = Repository.builder()
                 .name(request.getName())
                 .owner(request.getOwner())
@@ -43,10 +43,7 @@ public class RepositoryService {
 
     @Transactional(readOnly = true)
     public List<RepositoryResponse> findAll(String username) {
-        User actor = userService.findByUsername(username);
-        if (!"ADMIN".equals(actor.getRole()) && actor.getId() == null) {
-            throw new UnauthorizedException("Repository access is not permitted");
-        }
+        User actor = requireActor(username);
         List<Repository> visible = "ADMIN".equals(actor.getRole())
                 ? repositoryRepository.findByActiveTrue()
                 : repositoryRepository.findByCreatedByIdAndActiveTrue(actor.getId());
@@ -83,19 +80,36 @@ public class RepositoryService {
         log.info("Repository {} soft-deleted by {}", id, username);
     }
 
+    private User requireActor(String username) {
+        if (username == null || username.isBlank()) {
+            throw new UnauthorizedException("Repository access is not permitted");
+        }
+        User actor;
+        try {
+            actor = userService.findByUsername(username);
+        } catch (ResourceNotFoundException ex) {
+            throw new UnauthorizedException("Repository access is not permitted");
+        }
+        if (actor == null || actor.getId() == null
+                || !("ADMIN".equals(actor.getRole()) || "USER".equals(actor.getRole()))) {
+            throw new UnauthorizedException("Repository access is not permitted");
+        }
+        return actor;
+    }
+
     void requireAdministrator(String username) {
-        User actor = userService.findByUsername(username);
-        if (actor == null || actor.getId() == null || !"ADMIN".equals(actor.getRole())) {
+        User actor = requireActor(username);
+        if (!"ADMIN".equals(actor.getRole())) {
             throw new UnauthorizedException("Score override requires administrator access");
         }
     }
 
     void requireAccessPermission(Repository repo, String username) {
-        User actor = userService.findByUsername(username);
+        User actor = requireActor(username);
         if ("ADMIN".equals(actor.getRole())) {
             return;
         }
-        if (actor.getId() == null || repo.getCreatedBy() == null
+        if (repo.getCreatedBy() == null
                 || !actor.getId().equals(repo.getCreatedBy().getId())) {
             throw new UnauthorizedException("Repository access is not permitted");
         }
@@ -114,12 +128,9 @@ public class RepositoryService {
      * or null if the user is an admin and should see everything.
      */
     public Long scopeCreatorIdForListing(String username) {
-        User actor = userService.findByUsername(username);
+        User actor = requireActor(username);
         if ("ADMIN".equals(actor.getRole())) {
             return null;
-        }
-        if (actor.getId() == null) {
-            throw new UnauthorizedException("Repository access is not permitted");
         }
         return actor.getId();
     }
