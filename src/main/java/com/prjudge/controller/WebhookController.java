@@ -38,7 +38,8 @@ public class WebhookController {
             @RequestHeader(value = "X-Hub-Signature-256", required = false) String signature,
             @RequestBody byte[] body) {
 
-        if (!signatureVerifier.verify(body, signature)) {
+        var verified = signatureVerifier.verifyBody(body, signature);
+        if (verified.isEmpty()) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Invalid webhook signature");
         }
 
@@ -49,7 +50,7 @@ public class WebhookController {
         }
 
         try {
-            JsonNode payload = objectMapper.readTree(body);
+            JsonNode payload = objectMapper.readTree(verified.orElseThrow().bytes());
             JsonNode pr = payload.path("pull_request");
             JsonNode repoNode = payload.path("repository");
             String action = payload.path("action").asText();
@@ -93,7 +94,7 @@ public class WebhookController {
             request.setRepositoryId(repoId);
             request.setChangedFiles(new ArrayList<>());
 
-            PullRequestResponse response = pullRequestService.ingest(request, "github-webhook");
+            PullRequestResponse response = pullRequestService.ingestVerifiedWebhook(request, verified.orElseThrow());
             return ResponseEntity.ok(response);
 
         } catch (Exception e) {
