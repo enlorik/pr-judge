@@ -46,6 +46,19 @@ public class PullRequestService {
         return ingestAuthorized(request, username, repo);
     }
 
+    @Transactional
+    public PullRequestResponse ingestVerifiedWebhook(PullRequestIngestRequest request,
+            com.prjudge.security.WebhookSignatureVerifier.VerifiedBody verified) {
+        if (verified == null) {
+            throw new com.prjudge.exception.UnauthorizedException("Verified webhook required");
+        }
+        Repository repo = repositoryService.getOrThrow(request.getRepositoryId());
+        if (!repo.isActive() || !verified.matchesRepository(repo.getOwner(), repo.getName(), request.getPrNumber())) {
+            throw new com.prjudge.exception.UnauthorizedException("Inactive repository");
+        }
+        return ingestAuthorized(request, "github-webhook", repo);
+    }
+
     private PullRequestResponse ingestAuthorized(PullRequestIngestRequest request, String username, Repository repo) {
         if (pullRequestRepository.existsByPrNumberAndRepositoryId(request.getPrNumber(), repo.getId())) {
             throw new ValidationException("PR #" + request.getPrNumber() + " already exists for this repository");
