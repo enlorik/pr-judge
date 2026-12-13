@@ -143,4 +143,46 @@ class PullRequestServiceTest {
         }
         verifyNoInteractions(pullRequests, scoreResults, scoreReasons, auditLogService, scoringEngine);
     }
+
+    private com.prjudge.security.WebhookSignatureVerifier.VerifiedBody verified(String fullName, int number) throws Exception {
+        byte[] body = ("{\"action\":\"opened\",\"repository\":{\"full_name\":\"" + fullName
+                + "\"},\"pull_request\":{\"number\":" + number + "}}")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        var mac = javax.crypto.Mac.getInstance("HmacSHA256");
+        mac.init(new javax.crypto.spec.SecretKeySpec("test-secret".getBytes(java.nio.charset.StandardCharsets.UTF_8), "HmacSHA256"));
+        String signature = "sha256=" + java.util.HexFormat.of().formatHex(mac.doFinal(body));
+        return new com.prjudge.security.WebhookSignatureVerifier("test-secret").verifyBody(body, signature).orElseThrow();
+    }
+
+    @Test
+    void webhookRejectsMissingProofInactiveRepositoryAndMismatchedIdentity() throws Exception {
+        var request = new PullRequestIngestRequest();
+        request.setRepositoryId(5L);
+        request.setPrNumber(99);
+        when(repositoryService.getOrThrow(5L)).thenReturn(repo);
+        assertThrows(UnauthorizedException.class, () -> service.ingestVerifiedWebhook(request, null));
+        var wrongRepo = verified("other/repo", 99);
+        var wrongNumber = verified("owner/repo", 98);
+        assertThrows(UnauthorizedException.class, () -> service.ingestVerifiedWebhook(request, wrongRepo));
+        assertThrows(UnauthorizedException.class, () -> service.ingestVerifiedWebhook(request, wrongNumber));
+        repo.setActive(false);
+        var matching = verified("owner/repo", 99);
+        assertThrows(UnauthorizedException.class, () -> service.ingestVerifiedWebhook(request, matching));
+        verifyNoInteractions(pullRequests, changedFiles, scoreResults, scoreReasons, scoringEngine, auditLogService);
+    }
+
+    @Test
+    void verifiedMatchingWebhookReachesIngestionWithoutUserAuthorization() throws Exception {
+        var request = new PullRequestIngestRequest();
+        request.setRepositoryId(5L);
+        request.setPrNumber(99);
+        when(repositoryService.getOrThrow(5L)).thenReturn(repo);
+        when(pullRequests.existsByPrNumberAndRepositoryId(99, 5L)).thenReturn(true);
+        var matching = verified("owner/repo", 99);
+        assertThrows(com.prjudge.exception.ValidationException.class,
+                () -> service.ingestVerifiedWebhook(request, matching));
+        verify(pullRequests).existsByPrNumberAndRepositoryId(99, 5L);
+        verify(repositoryService, never()).assertAccessible(any(), any());
+        verify(pullRequests, never()).save(any());
+    }
 }
