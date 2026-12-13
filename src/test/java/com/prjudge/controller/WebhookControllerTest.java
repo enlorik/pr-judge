@@ -69,4 +69,36 @@ class WebhookControllerTest {
                 .andExpect(status().isBadRequest()).andExpect(content().string("Unable to process webhook"));
         verifyNoInteractions(service, repositories);
     }
+
+    private static final String PR_BODY = """
+            {"action":"opened","repository":{"full_name":"owner/repo"},
+             "pull_request":{"number":42,"title":"Test","state":"open"}}
+            """;
+
+    @Test void signedRegisteredEventUsesVerifiedIngestion() throws Exception {
+        var repo = com.prjudge.domain.entity.Repository.builder().owner("owner").name("repo").active(true).build();
+        repo.setId(5L);
+        org.mockito.Mockito.when(repositories.findByOwnerAndNameAndActiveTrue("owner", "repo"))
+                .thenReturn(java.util.Optional.of(repo));
+        mvc.perform(post("/api/webhooks/github").contentType(MediaType.APPLICATION_JSON)
+                .header("X-GitHub-Event", "pull_request")
+                .header("X-Hub-Signature-256", sign(PR_BODY)).content(PR_BODY))
+                .andExpect(status().isOk());
+        org.mockito.Mockito.verify(service).ingestVerifiedWebhook(
+                org.mockito.ArgumentMatchers.argThat(request -> request.getRepositoryId().equals(5L)
+                        && request.getPrNumber().equals(42)),
+                org.mockito.ArgumentMatchers.argThat(body -> body.matchesRepository("owner", "repo", 42)));
+        org.mockito.Mockito.verify(service, org.mockito.Mockito.never()).ingest(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test void signedUnregisteredOrInactiveEventDoesNotIngest() throws Exception {
+        org.mockito.Mockito.when(repositories.findByOwnerAndNameAndActiveTrue("owner", "repo"))
+                .thenReturn(java.util.Optional.empty());
+        mvc.perform(post("/api/webhooks/github").contentType(MediaType.APPLICATION_JSON)
+                .header("X-GitHub-Event", "pull_request")
+                .header("X-Hub-Signature-256", sign(PR_BODY)).content(PR_BODY))
+                .andExpect(status().isOk()).andExpect(content().string("Repository not registered: owner/repo"));
+        verifyNoInteractions(service);
+    }
 }
