@@ -43,7 +43,10 @@ public class PullRequestService {
     public PullRequestResponse ingest(PullRequestIngestRequest request, String username) {
         Repository repo = repositoryService.getOrThrow(request.getRepositoryId());
         repositoryService.assertAccessible(repo, username);
+        return ingestAuthorized(request, username, repo);
+    }
 
+    private PullRequestResponse ingestAuthorized(PullRequestIngestRequest request, String username, Repository repo) {
         if (pullRequestRepository.existsByPrNumberAndRepositoryId(request.getPrNumber(), repo.getId())) {
             throw new ValidationException("PR #" + request.getPrNumber() + " already exists for this repository");
         }
