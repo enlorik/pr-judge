@@ -38,6 +38,7 @@ public class PullRequestService {
     private final RepositoryService repositoryService;
     private final ScoringEngine scoringEngine;
     private final AuditLogService auditLogService;
+    private final com.prjudge.repository.WebhookDeliveryRepository webhookDeliveryRepository;
 
     @Transactional
     public PullRequestResponse ingest(PullRequestIngestRequest request, String username) {
@@ -56,6 +57,23 @@ public class PullRequestService {
         if (!repo.isActive() || !verified.matchesRepository(repo.getOwner(), repo.getName(), request.getPrNumber())) {
             throw new com.prjudge.exception.UnauthorizedException("Inactive repository");
         }
+        return ingestAuthorized(request, "github-webhook", repo);
+    }
+
+    @Transactional
+    public PullRequestResponse ingestVerifiedDelivery(PullRequestIngestRequest request,
+            com.prjudge.security.WebhookSignatureVerifier.VerifiedBody verified, String deliveryId) {
+        if (deliveryId == null || deliveryId.isBlank() || deliveryId.length() > 255) {
+            throw new ValidationException("Invalid webhook delivery ID");
+        }
+        if (verified == null) {
+            throw new com.prjudge.exception.UnauthorizedException("Verified webhook required");
+        }
+        Repository repo = repositoryService.getOrThrow(request.getRepositoryId());
+        if (!repo.isActive() || !verified.matchesRepository(repo.getOwner(), repo.getName(), request.getPrNumber())) {
+            throw new com.prjudge.exception.UnauthorizedException("Invalid webhook repository");
+        }
+        webhookDeliveryRepository.claim(deliveryId);
         return ingestAuthorized(request, "github-webhook", repo);
     }
 
