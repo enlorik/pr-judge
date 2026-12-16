@@ -36,6 +36,7 @@ public class WebhookController {
     public ResponseEntity<?> handleGithubWebhook(
             @RequestHeader(value = "X-GitHub-Event", required = false) String event,
             @RequestHeader(value = "X-Hub-Signature-256", required = false) String signature,
+            @RequestHeader(value = "X-GitHub-Delivery", required = false) String deliveryId,
             @RequestBody byte[] body) {
 
         var verified = signatureVerifier.verifyBody(body, signature);
@@ -94,7 +95,7 @@ public class WebhookController {
             request.setRepositoryId(repoId);
             request.setChangedFiles(new ArrayList<>());
 
-            PullRequestResponse response = pullRequestService.ingestVerifiedWebhook(request, verified.orElseThrow());
+            PullRequestResponse response = pullRequestService.ingestVerifiedDelivery(request, verified.orElseThrow(), deliveryId);
             return ResponseEntity.ok(response);
 
         } catch (Exception e) {
