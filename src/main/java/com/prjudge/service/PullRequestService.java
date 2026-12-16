@@ -73,7 +73,9 @@ public class PullRequestService {
         if (!repo.isActive() || !verified.matchesRepository(repo.getOwner(), repo.getName(), request.getPrNumber())) {
             throw new com.prjudge.exception.UnauthorizedException("Invalid webhook repository");
         }
-        webhookDeliveryRepository.claim(deliveryId);
+        if (webhookDeliveryRepository.claim(deliveryId) == 0) {
+            return null;
+        }
         return ingestAuthorized(request, "github-webhook", repo);
     }
 
