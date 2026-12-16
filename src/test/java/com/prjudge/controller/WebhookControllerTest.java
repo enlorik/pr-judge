@@ -82,12 +82,14 @@ class WebhookControllerTest {
                 .thenReturn(java.util.Optional.of(repo));
         mvc.perform(post("/api/webhooks/github").contentType(MediaType.APPLICATION_JSON)
                 .header("X-GitHub-Event", "pull_request")
+                .header("X-GitHub-Delivery", "delivery-42")
                 .header("X-Hub-Signature-256", sign(PR_BODY)).content(PR_BODY))
                 .andExpect(status().isOk());
-        org.mockito.Mockito.verify(service).ingestVerifiedWebhook(
+        org.mockito.Mockito.verify(service).ingestVerifiedDelivery(
                 org.mockito.ArgumentMatchers.argThat(request -> request.getRepositoryId().equals(5L)
                         && request.getPrNumber().equals(42)),
-                org.mockito.ArgumentMatchers.argThat(body -> body.matchesRepository("owner", "repo", 42)));
+                org.mockito.ArgumentMatchers.argThat(body -> body.matchesRepository("owner", "repo", 42)),
+                org.mockito.ArgumentMatchers.eq("delivery-42"));
         org.mockito.Mockito.verify(service, org.mockito.Mockito.never()).ingest(
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }
@@ -97,6 +99,7 @@ class WebhookControllerTest {
                 .thenReturn(java.util.Optional.empty());
         mvc.perform(post("/api/webhooks/github").contentType(MediaType.APPLICATION_JSON)
                 .header("X-GitHub-Event", "pull_request")
+                .header("X-GitHub-Delivery", "delivery-42")
                 .header("X-Hub-Signature-256", sign(PR_BODY)).content(PR_BODY))
                 .andExpect(status().isOk()).andExpect(content().string("Repository not registered: owner/repo"));
         verifyNoInteractions(service);
