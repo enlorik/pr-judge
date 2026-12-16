@@ -96,7 +96,7 @@ public class WebhookController {
             request.setChangedFiles(new ArrayList<>());
 
             PullRequestResponse response = pullRequestService.ingestVerifiedDelivery(request, verified.orElseThrow(), deliveryId);
-            return ResponseEntity.ok(response);
+            return response == null ? ResponseEntity.ok("Delivery already processed") : ResponseEntity.ok(response);
 
         } catch (Exception e) {
             log.error("Error processing webhook", e);
