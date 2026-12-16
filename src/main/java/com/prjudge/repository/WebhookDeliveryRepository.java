@@ -7,8 +7,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface WebhookDeliveryRepository extends JpaRepository<WebhookDelivery, String> {
-    // A plain INSERT forces the primary-key claim before any ingestion side effects.
+    // Atomic claim: concurrent duplicates wait for the winning transaction.
     @Modifying
-    @Query(value = "INSERT INTO webhook_deliveries (delivery_id) VALUES (:id)", nativeQuery = true)
+    @Query(value = "INSERT INTO webhook_deliveries (delivery_id) VALUES (:id) ON CONFLICT DO NOTHING", nativeQuery = true)
     int claim(@Param("id") String deliveryId);
 }
