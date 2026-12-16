@@ -94,6 +94,21 @@ class WebhookControllerTest {
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }
 
+    @Test void duplicateDeliveryIsAcknowledged() throws Exception {
+        var repo = com.prjudge.domain.entity.Repository.builder().owner("owner").name("repo").active(true).build();
+        repo.setId(5L);
+        org.mockito.Mockito.when(repositories.findByOwnerAndNameAndActiveTrue("owner", "repo"))
+                .thenReturn(java.util.Optional.of(repo));
+        org.mockito.Mockito.when(service.ingestVerifiedDelivery(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq("delivery-42"))).thenReturn(null);
+        mvc.perform(post("/api/webhooks/github").contentType(MediaType.APPLICATION_JSON)
+                .header("X-GitHub-Event", "pull_request")
+                .header("X-GitHub-Delivery", "delivery-42")
+                .header("X-Hub-Signature-256", sign(PR_BODY)).content(PR_BODY))
+                .andExpect(status().isOk()).andExpect(content().string("Delivery already processed"));
+    }
+
     @Test void signedUnregisteredOrInactiveEventDoesNotIngest() throws Exception {
         org.mockito.Mockito.when(repositories.findByOwnerAndNameAndActiveTrue("owner", "repo"))
                 .thenReturn(java.util.Optional.empty());
