@@ -32,8 +32,10 @@ class PullRequestServiceTest {
     private final ScoringEngine scoringEngine = mock(ScoringEngine.class);
     private final AuditLogService auditLogService = mock(AuditLogService.class);
 
+    private final com.prjudge.repository.WebhookDeliveryRepository deliveries = mock(com.prjudge.repository.WebhookDeliveryRepository.class);
+
     private final PullRequestService service = new PullRequestService(
-            pullRequests, changedFiles, scoreResults, scoreReasons, repositoryService, scoringEngine, auditLogService);
+            pullRequests, changedFiles, scoreResults, scoreReasons, repositoryService, scoringEngine, auditLogService, deliveries);
 
     private Repository repo;
     private PullRequestRecord record;
@@ -130,7 +132,7 @@ class PullRequestServiceTest {
         var users = mock(UserService.class);
         var guard = new RepositoryService(mock(com.prjudge.repository.RepositoryRepository.class), users, auditLogService);
         var guarded = new PullRequestService(pullRequests, changedFiles, scoreResults, scoreReasons,
-                guard, scoringEngine, auditLogService);
+                guard, scoringEngine, auditLogService, deliveries);
         var owner = com.prjudge.domain.entity.User.builder().username("owner").role("USER").build();
         owner.setId(1L);
         repo.setCreatedBy(owner);
@@ -168,7 +170,7 @@ class PullRequestServiceTest {
         repo.setActive(false);
         var matching = verified("owner/repo", 99);
         assertThrows(UnauthorizedException.class, () -> service.ingestVerifiedWebhook(request, matching));
-        verifyNoInteractions(pullRequests, changedFiles, scoreResults, scoreReasons, scoringEngine, auditLogService);
+        verifyNoInteractions(pullRequests, changedFiles, scoreResults, scoreReasons, scoringEngine, auditLogService, deliveries);
     }
 
     @Test
