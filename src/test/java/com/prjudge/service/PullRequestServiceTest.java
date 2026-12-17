@@ -32,8 +32,10 @@ class PullRequestServiceTest {
     private final ScoringEngine scoringEngine = mock(ScoringEngine.class);
     private final AuditLogService auditLogService = mock(AuditLogService.class);
 
+    private final com.prjudge.repository.WebhookDeliveryRepository deliveries = mock(com.prjudge.repository.WebhookDeliveryRepository.class);
+
     private final PullRequestService service = new PullRequestService(
-            pullRequests, changedFiles, scoreResults, scoreReasons, repositoryService, scoringEngine, auditLogService);
+            pullRequests, changedFiles, scoreResults, scoreReasons, repositoryService, scoringEngine, auditLogService, deliveries);
 
     private Repository repo;
     private PullRequestRecord record;
@@ -130,7 +132,7 @@ class PullRequestServiceTest {
         var users = mock(UserService.class);
         var guard = new RepositoryService(mock(com.prjudge.repository.RepositoryRepository.class), users, auditLogService);
         var guarded = new PullRequestService(pullRequests, changedFiles, scoreResults, scoreReasons,
-                guard, scoringEngine, auditLogService);
+                guard, scoringEngine, auditLogService, deliveries);
         var owner = com.prjudge.domain.entity.User.builder().username("owner").role("USER").build();
         owner.setId(1L);
         repo.setCreatedBy(owner);
@@ -168,7 +170,7 @@ class PullRequestServiceTest {
         repo.setActive(false);
         var matching = verified("owner/repo", 99);
         assertThrows(UnauthorizedException.class, () -> service.ingestVerifiedWebhook(request, matching));
-        verifyNoInteractions(pullRequests, changedFiles, scoreResults, scoreReasons, scoringEngine, auditLogService);
+        verifyNoInteractions(pullRequests, changedFiles, scoreResults, scoreReasons, scoringEngine, auditLogService, deliveries);
     }
 
     @Test
@@ -184,5 +186,27 @@ class PullRequestServiceTest {
         verify(pullRequests).existsByPrNumberAndRepositoryId(99, 5L);
         verify(repositoryService, never()).assertAccessible(any(), any());
         verify(pullRequests, never()).save(any());
+    }
+
+    @Test
+    void duplicateDeliveryDoesNotTouchPrScoreOrAudit() throws Exception {
+        var request = new PullRequestIngestRequest();
+        request.setRepositoryId(5L);
+        request.setPrNumber(99);
+        when(repositoryService.getOrThrow(5L)).thenReturn(repo);
+        when(deliveries.claim("duplicate")).thenReturn(0);
+        assertNull(service.ingestVerifiedDelivery(request, verified("owner/repo", 99), "duplicate"));
+        verify(deliveries).claim("duplicate");
+        verifyNoInteractions(pullRequests, changedFiles, scoreResults, scoreReasons, scoringEngine, auditLogService);
+    }
+
+    @Test
+    void invalidDeliveryIdsAreRejectedBeforeClaim() {
+        var request = new PullRequestIngestRequest();
+        for (String id : new String[]{null, "", " ", "x".repeat(129)}) {
+            assertThrows(com.prjudge.exception.ValidationException.class,
+                    () -> service.ingestVerifiedDelivery(request, null, id));
+        }
+        verifyNoInteractions(deliveries, repositoryService, pullRequests, auditLogService);
     }
 }
