@@ -187,4 +187,26 @@ class PullRequestServiceTest {
         verify(repositoryService, never()).assertAccessible(any(), any());
         verify(pullRequests, never()).save(any());
     }
+
+    @Test
+    void duplicateDeliveryDoesNotTouchPrScoreOrAudit() throws Exception {
+        var request = new PullRequestIngestRequest();
+        request.setRepositoryId(5L);
+        request.setPrNumber(99);
+        when(repositoryService.getOrThrow(5L)).thenReturn(repo);
+        when(deliveries.claim("duplicate")).thenReturn(0);
+        assertNull(service.ingestVerifiedDelivery(request, verified("owner/repo", 99), "duplicate"));
+        verify(deliveries).claim("duplicate");
+        verifyNoInteractions(pullRequests, changedFiles, scoreResults, scoreReasons, scoringEngine, auditLogService);
+    }
+
+    @Test
+    void invalidDeliveryIdsAreRejectedBeforeClaim() {
+        var request = new PullRequestIngestRequest();
+        for (String id : new String[]{null, "", " ", "x".repeat(129)}) {
+            assertThrows(com.prjudge.exception.ValidationException.class,
+                    () -> service.ingestVerifiedDelivery(request, null, id));
+        }
+        verifyNoInteractions(deliveries, repositoryService, pullRequests, auditLogService);
+    }
 }
