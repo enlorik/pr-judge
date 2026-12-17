@@ -63,7 +63,7 @@ public class PullRequestService {
     @Transactional
     public PullRequestResponse ingestVerifiedDelivery(PullRequestIngestRequest request,
             com.prjudge.security.WebhookSignatureVerifier.VerifiedBody verified, String deliveryId) {
-        if (deliveryId == null || deliveryId.isBlank() || deliveryId.length() > 255) {
+        if (deliveryId == null || deliveryId.isBlank() || deliveryId.length() > 128) {
             throw new ValidationException("Invalid webhook delivery ID");
         }
         if (verified == null) {
