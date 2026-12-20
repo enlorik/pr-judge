@@ -86,6 +86,12 @@ public class WebhookController {
             request.setTitle(pr.path("title").asText(""));
             request.setDescription(pr.path("body").asText(""));
             request.setAuthorLogin(pr.path("user").path("login").asText(""));
+            request.setHeadSha(pr.path("head").path("sha").asText(null));
+            request.setBaseSha(pr.path("base").path("sha").asText(null));
+            String updatedAt = pr.path("updated_at").asText(null);
+            if (updatedAt != null) {
+                request.setGithubUpdatedAt(java.time.Instant.parse(updatedAt));
+            }
             request.setSourceBranch(pr.path("head").path("ref").asText(""));
             request.setTargetBranch(pr.path("base").path("ref").asText(""));
             request.setTotalAdditions(pr.path("additions").asInt(0));
