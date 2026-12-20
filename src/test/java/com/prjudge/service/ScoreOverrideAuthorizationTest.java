@@ -19,7 +19,7 @@ class ScoreOverrideAuthorizationTest {
     private final AuditLogService audit = mock(AuditLogService.class);
     private final RepositoryService repositories = new RepositoryService(mock(RepositoryRepository.class), users, audit);
     private final PullRequestService service = new PullRequestService(prs, mock(ChangedFileRepository.class),
-            scores, reasons, repositories, mock(ScoringEngine.class), audit);
+            scores, reasons, repositories, mock(ScoringEngine.class), audit, mock(WebhookDeliveryRepository.class));
 
     private void setup(Long actorId, String role, User creator) {
         Repository repo = Repository.builder().createdBy(creator).build();
