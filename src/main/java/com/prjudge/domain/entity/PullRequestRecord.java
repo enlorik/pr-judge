@@ -13,6 +13,15 @@ import lombok.*;
 @Builder
 public class PullRequestRecord extends BaseEntity {
 
+    @Column(name = "head_sha", length = 64)
+    private String headSha;
+
+    @Column(name = "base_sha", length = 64)
+    private String baseSha;
+
+    @Column(name = "github_updated_at")
+    private java.time.Instant githubUpdatedAt;
+
     @Column(name = "pr_number", nullable = false)
     private Integer prNumber;
 
