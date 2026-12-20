@@ -86,6 +86,9 @@ public class PullRequestService {
 
         PullRequestRecord pr = PullRequestRecord.builder()
                 .prNumber(request.getPrNumber())
+                .headSha(request.getHeadSha())
+                .baseSha(request.getBaseSha())
+                .githubUpdatedAt(request.getGithubUpdatedAt())
                 .title(request.getTitle())
                 .description(request.getDescription())
                 .authorLogin(request.getAuthorLogin())
