@@ -27,5 +27,7 @@ public interface PullRequestRepository extends JpaRepository<PullRequestRecord, 
             @Param("creatorId") Long creatorId,
             Pageable pageable);
 
+    java.util.Optional<PullRequestRecord> findByPrNumberAndRepositoryId(Integer prNumber, Long repositoryId);
+
     boolean existsByPrNumberAndRepositoryId(Integer prNumber, Long repositoryId);
 }
