@@ -58,7 +58,7 @@ public class WebhookController {
 
             log.info("PR action: {}", action);
 
-            if (!List.of("opened", "synchronize", "reopened").contains(action)) {
+            if (!List.of("opened", "synchronize", "reopened", "closed", "converted_to_draft", "ready_for_review").contains(action)) {
                 return ResponseEntity.ok("Action ignored: " + action);
             }
 
@@ -91,7 +91,10 @@ public class WebhookController {
             request.setTotalAdditions(pr.path("additions").asInt(0));
             request.setTotalDeletions(pr.path("deletions").asInt(0));
             request.setChangedFilesCount(pr.path("changed_files").asInt(0));
-            request.setStatus(mapState(pr.path("state").asText("open")));
+            request.setStatus(pr.path("merged").asBoolean(false) ? PrStatus.MERGED
+                    : "closed".equals(pr.path("state").asText()) ? PrStatus.CLOSED
+                    : pr.path("draft").asBoolean(false) ? PrStatus.DRAFT
+                    : mapState(pr.path("state").asText("open")));
             request.setRepositoryId(repoId);
             request.setChangedFiles(new ArrayList<>());
 
