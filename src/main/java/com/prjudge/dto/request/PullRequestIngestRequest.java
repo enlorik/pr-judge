@@ -18,6 +18,12 @@ public class PullRequestIngestRequest {
 
     private String description;
     private String authorLogin;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String headSha;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String baseSha;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private java.time.Instant githubUpdatedAt;
     private String sourceBranch;
     private String targetBranch;
     private Integer totalAdditions;
