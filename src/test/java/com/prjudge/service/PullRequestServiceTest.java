@@ -83,7 +83,7 @@ class PullRequestServiceTest {
 
     @Test
     void ingestDeniedWhenRepositoryNotAccessible() {
-        when(repositoryService.getOrThrow(5L)).thenReturn(repo);
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
         doThrow(new UnauthorizedException("nope")).when(repositoryService).assertAccessible(repo, "outsider");
 
         PullRequestIngestRequest request = new PullRequestIngestRequest();
@@ -161,7 +161,7 @@ class PullRequestServiceTest {
         var request = new PullRequestIngestRequest();
         request.setRepositoryId(5L);
         request.setPrNumber(99);
-        when(repositoryService.getOrThrow(5L)).thenReturn(repo);
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
         assertThrows(UnauthorizedException.class, () -> service.ingestVerifiedWebhook(request, null));
         var wrongRepo = verified("other/repo", 99);
         var wrongNumber = verified("owner/repo", 98);
@@ -178,7 +178,7 @@ class PullRequestServiceTest {
         var request = new PullRequestIngestRequest();
         request.setRepositoryId(5L);
         request.setPrNumber(99);
-        when(repositoryService.getOrThrow(5L)).thenReturn(repo);
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
         when(pullRequests.existsByPrNumberAndRepositoryId(99, 5L)).thenReturn(true);
         var matching = verified("owner/repo", 99);
         assertThrows(com.prjudge.exception.ValidationException.class,
@@ -193,7 +193,7 @@ class PullRequestServiceTest {
         var request = new PullRequestIngestRequest();
         request.setRepositoryId(5L);
         request.setPrNumber(99);
-        when(repositoryService.getOrThrow(5L)).thenReturn(repo);
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
         when(deliveries.claim("duplicate")).thenReturn(0);
         assertNull(service.ingestVerifiedDelivery(request, verified("owner/repo", 99), "duplicate"));
         verify(deliveries).claim("duplicate");
