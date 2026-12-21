@@ -42,7 +42,7 @@ public class PullRequestService {
 
     @Transactional
     public PullRequestResponse ingest(PullRequestIngestRequest request, String username) {
-        Repository repo = repositoryService.getOrThrow(request.getRepositoryId());
+        Repository repo = repositoryService.getForIngestionOrThrow(request.getRepositoryId());
         repositoryService.assertAccessible(repo, username);
         return ingestAuthorized(request, username, repo);
     }
@@ -53,7 +53,7 @@ public class PullRequestService {
         if (verified == null) {
             throw new com.prjudge.exception.UnauthorizedException("Verified webhook required");
         }
-        Repository repo = repositoryService.getOrThrow(request.getRepositoryId());
+        Repository repo = repositoryService.getForIngestionOrThrow(request.getRepositoryId());
         if (!repo.isActive() || !verified.matchesRepository(repo.getOwner(), repo.getName(), request.getPrNumber())) {
             throw new com.prjudge.exception.UnauthorizedException("Inactive repository");
         }
@@ -69,7 +69,7 @@ public class PullRequestService {
         if (verified == null) {
             throw new com.prjudge.exception.UnauthorizedException("Verified webhook required");
         }
-        Repository repo = repositoryService.getOrThrow(request.getRepositoryId());
+        Repository repo = repositoryService.getForIngestionOrThrow(request.getRepositoryId());
         if (!repo.isActive() || !verified.matchesRepository(repo.getOwner(), repo.getName(), request.getPrNumber())) {
             throw new com.prjudge.exception.UnauthorizedException("Invalid webhook repository");
         }
