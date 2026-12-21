@@ -238,14 +238,17 @@ class PullRequestServiceTest {
         verifyNoInteractions(changedFiles, scoreResults, scoreReasons, scoringEngine, auditLogService);
     }
 
-    @Test
-    void newerVerifiedRevisionUpdatesExistingRecordAndRescores() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = PrStatus.class, names = {"OPEN", "CLOSED", "MERGED", "DRAFT"})
+    void newerVerifiedRevisionUpdatesExistingRecordAndRescores(PrStatus status) throws Exception {
         record.setGithubUpdatedAt(java.time.Instant.parse("2026-12-21T09:00:00Z"));
         record.setHeadSha("old-head");
         var request = new PullRequestIngestRequest();
         request.setRepositoryId(5L);
         request.setPrNumber(1);
         request.setTitle("Updated title");
+        request.setStatus(status);
+        record.setStatus(status == PrStatus.OPEN ? PrStatus.CLOSED : PrStatus.OPEN);
         request.setHeadSha("new-head");
         request.setBaseSha("new-base");
         request.setGithubUpdatedAt(java.time.Instant.parse("2026-12-21T10:00:00Z"));
@@ -265,6 +268,7 @@ class PullRequestServiceTest {
         assertEquals("new-head", record.getHeadSha());
         assertEquals("new-base", record.getBaseSha());
         assertEquals("Updated title", record.getTitle());
+        assertEquals(status, record.getStatus());
         assertEquals(request.getGithubUpdatedAt(), record.getGithubUpdatedAt());
         verify(pullRequests).save(record);
         verify(changedFiles).deleteByPullRequestRecordId(10L);
