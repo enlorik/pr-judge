@@ -80,6 +80,7 @@ public class PullRequestService {
     }
 
     private PullRequestResponse ingestAuthorized(PullRequestIngestRequest request, String username, Repository repo, boolean verifiedWebhook) {
+        PullRequestRecord revision = null;
         // A verified revision must never overwrite a newer GitHub snapshot.
         if (verifiedWebhook && request.getGithubUpdatedAt() != null) {
             var existing = pullRequestRepository.findByPrNumberAndRepositoryId(request.getPrNumber(), repo.getId());
@@ -87,8 +88,9 @@ public class PullRequestService {
                     && !request.getGithubUpdatedAt().isAfter(existing.get().getGithubUpdatedAt())) {
                 return toResponse(existing.get());
             }
+            revision = existing.orElse(null);
         }
-        if (pullRequestRepository.existsByPrNumberAndRepositoryId(request.getPrNumber(), repo.getId())) {
+        if (revision == null && pullRequestRepository.existsByPrNumberAndRepositoryId(request.getPrNumber(), repo.getId())) {
             throw new ValidationException("PR #" + request.getPrNumber() + " already exists for this repository");
         }
 
@@ -110,6 +112,23 @@ public class PullRequestService {
                 .repository(repo)
                 .build();
 
+        if (revision != null) {
+            revision.setHeadSha(pr.getHeadSha());
+            revision.setBaseSha(pr.getBaseSha());
+            revision.setGithubUpdatedAt(pr.getGithubUpdatedAt());
+            revision.setTitle(pr.getTitle());
+            revision.setDescription(pr.getDescription());
+            revision.setAuthorLogin(pr.getAuthorLogin());
+            revision.setSourceBranch(pr.getSourceBranch());
+            revision.setTargetBranch(pr.getTargetBranch());
+            revision.setTotalAdditions(pr.getTotalAdditions());
+            revision.setTotalDeletions(pr.getTotalDeletions());
+            revision.setChangedFilesCount(pr.getChangedFilesCount());
+            revision.setLabels(pr.getLabels());
+            revision.setStatus(pr.getStatus());
+            changedFileRepository.deleteByPullRequestRecordId(revision.getId());
+            pr = revision;
+        }
         PullRequestRecord saved = pullRequestRepository.save(pr);
 
         List<ChangedFile> changedFiles = new ArrayList<>();
@@ -159,12 +178,6 @@ public class PullRequestService {
         repositoryService.assertAccessible(pr.getRepository(), username);
         List<ChangedFile> files = changedFileRepository.findByPullRequestRecordId(id);
 
-        // Delete existing score
-        scoreResultRepository.findByPullRequestRecordId(id).ifPresent(existing -> {
-            scoreReasonRepository.deleteByScoreResultId(existing.getId());
-            scoreResultRepository.delete(existing);
-        });
-
         ScoringEngine.ScoringOutput output = scoringEngine.score(pr, files);
         ScoreResult saved = persistScore(pr, output, username);
         return toScoreResponse(saved);
@@ -197,6 +210,19 @@ public class PullRequestService {
 
     private ScoreResult persistScore(PullRequestRecord pr, ScoringEngine.ScoringOutput output, String username) {
         ScoreResult score = output.scoreResult();
+        // Reuse the current score row until append-only revision history is introduced.
+        var previous = scoreResultRepository.findByPullRequestRecordId(pr.getId());
+        if (previous.isPresent()) {
+            ScoreResult current = previous.get();
+            scoreReasonRepository.deleteByScoreResultId(current.getId());
+            current.setRiskScore(score.getRiskScore());
+            current.setReviewReadinessScore(score.getReviewReadinessScore());
+            current.setRiskCategory(score.getRiskCategory());
+            current.setMergeRecommendation(score.getMergeRecommendation());
+            current.setOverridden(false);
+            current.setOverrideNote(null);
+            score = current;
+        }
         score.setPullRequestRecord(pr);
         ScoreResult savedScore = scoreResultRepository.save(score);
 
@@ -208,6 +234,7 @@ public class PullRequestService {
         auditLogService.log(AuditAction.SCORE_CALCULATED, "PullRequestRecord", pr.getId(), username,
                 "Risk: " + savedScore.getRiskScore() + ", Readiness: " + savedScore.getReviewReadinessScore());
 
+        pr.setScoreResult(savedScore);
         return savedScore;
     }
 
