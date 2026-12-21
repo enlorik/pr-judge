@@ -201,6 +201,25 @@ class PullRequestServiceTest {
     }
 
     @Test
+    void olderVerifiedRevisionDoesNotOverwriteOrRescore() throws Exception {
+        record.setGithubUpdatedAt(java.time.Instant.parse("2026-12-21T10:00:00Z"));
+        record.setHeadSha("new-head");
+        var request = new PullRequestIngestRequest();
+        request.setRepositoryId(5L);
+        request.setPrNumber(1);
+        request.setGithubUpdatedAt(java.time.Instant.parse("2026-12-21T09:00:00Z"));
+        request.setHeadSha("old-head");
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
+        when(pullRequests.findByPrNumberAndRepositoryId(1, 5L)).thenReturn(Optional.of(record));
+        when(deliveries.claim("older")).thenReturn(1);
+
+        assertEquals(10L, service.ingestVerifiedDelivery(request, verified("owner/repo", 1), "older").getId());
+        assertEquals("new-head", record.getHeadSha());
+        verify(pullRequests, never()).save(any());
+        verifyNoInteractions(changedFiles, scoreResults, scoreReasons, scoringEngine, auditLogService);
+    }
+
+    @Test
     void invalidDeliveryIdsAreRejectedBeforeClaim() {
         var request = new PullRequestIngestRequest();
         for (String id : new String[]{null, "", " ", "x".repeat(129)}) {
