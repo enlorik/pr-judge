@@ -80,6 +80,14 @@ public class PullRequestService {
     }
 
     private PullRequestResponse ingestAuthorized(PullRequestIngestRequest request, String username, Repository repo) {
+        // A verified revision must never overwrite a newer GitHub snapshot.
+        if ("github-webhook".equals(username) && request.getGithubUpdatedAt() != null) {
+            var existing = pullRequestRepository.findByPrNumberAndRepositoryId(request.getPrNumber(), repo.getId());
+            if (existing.isPresent() && existing.get().getGithubUpdatedAt() != null
+                    && request.getGithubUpdatedAt().isBefore(existing.get().getGithubUpdatedAt())) {
+                return toResponse(existing.get());
+            }
+        }
         if (pullRequestRepository.existsByPrNumberAndRepositoryId(request.getPrNumber(), repo.getId())) {
             throw new ValidationException("PR #" + request.getPrNumber() + " already exists for this repository");
         }
