@@ -44,7 +44,7 @@ public class PullRequestService {
     public PullRequestResponse ingest(PullRequestIngestRequest request, String username) {
         Repository repo = repositoryService.getForIngestionOrThrow(request.getRepositoryId());
         repositoryService.assertAccessible(repo, username);
-        return ingestAuthorized(request, username, repo);
+        return ingestAuthorized(request, username, repo, false);
     }
 
     @Transactional
@@ -57,7 +57,7 @@ public class PullRequestService {
         if (!repo.isActive() || !verified.matchesRepository(repo.getOwner(), repo.getName(), request.getPrNumber())) {
             throw new com.prjudge.exception.UnauthorizedException("Inactive repository");
         }
-        return ingestAuthorized(request, "github-webhook", repo);
+        return ingestAuthorized(request, "github-webhook", repo, true);
     }
 
     @Transactional
@@ -76,12 +76,12 @@ public class PullRequestService {
         if (webhookDeliveryRepository.claim(deliveryId) == 0) {
             return null;
         }
-        return ingestAuthorized(request, "github-webhook", repo);
+        return ingestAuthorized(request, "github-webhook", repo, true);
     }
 
-    private PullRequestResponse ingestAuthorized(PullRequestIngestRequest request, String username, Repository repo) {
+    private PullRequestResponse ingestAuthorized(PullRequestIngestRequest request, String username, Repository repo, boolean verifiedWebhook) {
         // A verified revision must never overwrite a newer GitHub snapshot.
-        if ("github-webhook".equals(username) && request.getGithubUpdatedAt() != null) {
+        if (verifiedWebhook && request.getGithubUpdatedAt() != null) {
             var existing = pullRequestRepository.findByPrNumberAndRepositoryId(request.getPrNumber(), repo.getId());
             if (existing.isPresent() && existing.get().getGithubUpdatedAt() != null
                     && request.getGithubUpdatedAt().isBefore(existing.get().getGithubUpdatedAt())) {
