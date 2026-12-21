@@ -84,7 +84,7 @@ public class PullRequestService {
         if (verifiedWebhook && request.getGithubUpdatedAt() != null) {
             var existing = pullRequestRepository.findByPrNumberAndRepositoryId(request.getPrNumber(), repo.getId());
             if (existing.isPresent() && existing.get().getGithubUpdatedAt() != null
-                    && request.getGithubUpdatedAt().isBefore(existing.get().getGithubUpdatedAt())) {
+                    && !request.getGithubUpdatedAt().isAfter(existing.get().getGithubUpdatedAt())) {
                 return toResponse(existing.get());
             }
         }
