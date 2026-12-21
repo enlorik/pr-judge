@@ -239,6 +239,39 @@ class PullRequestServiceTest {
     }
 
     @Test
+    void newerVerifiedRevisionUpdatesExistingRecordAndRescores() throws Exception {
+        record.setGithubUpdatedAt(java.time.Instant.parse("2026-12-21T09:00:00Z"));
+        record.setHeadSha("old-head");
+        var request = new PullRequestIngestRequest();
+        request.setRepositoryId(5L);
+        request.setPrNumber(1);
+        request.setTitle("Updated title");
+        request.setHeadSha("new-head");
+        request.setBaseSha("new-base");
+        request.setGithubUpdatedAt(java.time.Instant.parse("2026-12-21T10:00:00Z"));
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
+        when(pullRequests.findByPrNumberAndRepositoryId(1, 5L)).thenReturn(Optional.of(record));
+        when(deliveries.claim("newer")).thenReturn(1);
+        when(pullRequests.save(record)).thenReturn(record);
+        var score = new com.prjudge.domain.entity.ScoreResult();
+        score.setId(20L);
+        var output = mock(ScoringEngine.ScoringOutput.class);
+        when(output.scoreResult()).thenReturn(score);
+        when(output.reasons()).thenReturn(List.of());
+        when(scoringEngine.score(eq(record), anyList())).thenReturn(output);
+        when(scoreResults.save(score)).thenReturn(score);
+
+        assertEquals(10L, service.ingestVerifiedDelivery(request, verified("owner/repo", 1), "newer").getId());
+        assertEquals("new-head", record.getHeadSha());
+        assertEquals("new-base", record.getBaseSha());
+        assertEquals("Updated title", record.getTitle());
+        assertEquals(request.getGithubUpdatedAt(), record.getGithubUpdatedAt());
+        verify(pullRequests).save(record);
+        verify(changedFiles).deleteByPullRequestRecordId(10L);
+        verify(scoringEngine).score(eq(record), anyList());
+    }
+
+    @Test
     void invalidDeliveryIdsAreRejectedBeforeClaim() {
         var request = new PullRequestIngestRequest();
         for (String id : new String[]{null, "", " ", "x".repeat(129)}) {
