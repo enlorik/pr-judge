@@ -85,7 +85,9 @@ public class PullRequestService {
         if (verifiedWebhook && request.getGithubUpdatedAt() != null) {
             var existing = pullRequestRepository.findByPrNumberAndRepositoryId(request.getPrNumber(), repo.getId());
             if (existing.isPresent() && existing.get().getGithubUpdatedAt() != null
-                    && !request.getGithubUpdatedAt().isAfter(existing.get().getGithubUpdatedAt())) {
+                    && (request.getGithubUpdatedAt().isBefore(existing.get().getGithubUpdatedAt())
+                        || (request.getGithubUpdatedAt().equals(existing.get().getGithubUpdatedAt())
+                            && !isSameRevisionMerge(existing.get(), request)))) {
                 return toResponse(existing.get());
             }
             revision = existing.orElse(null);
@@ -153,6 +155,16 @@ public class PullRequestService {
 
         PullRequestRecord refreshed = pullRequestRepository.findById(saved.getId()).orElse(saved);
         return toResponse(refreshed);
+    }
+
+    // A merge is irreversible; unlike reopen/draft changes it can safely break a timestamp tie.
+    private boolean isSameRevisionMerge(PullRequestRecord existing, PullRequestIngestRequest request) {
+        return request.getStatus() == PrStatus.MERGED
+                && existing.getStatus() != PrStatus.MERGED
+                && request.getHeadSha() != null
+                && request.getBaseSha() != null
+                && request.getHeadSha().equals(existing.getHeadSha())
+                && request.getBaseSha().equals(existing.getBaseSha());
     }
 
     @Transactional(readOnly = true)
