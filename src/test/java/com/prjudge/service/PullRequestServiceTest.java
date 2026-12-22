@@ -276,6 +276,26 @@ class PullRequestServiceTest {
     }
 
     @Test
+    void deliveryClaimsAndRevisionLookupFollowRepositoryLock() throws Exception {
+        record.setGithubUpdatedAt(java.time.Instant.parse("2026-12-21T10:00:00Z"));
+        var request = new PullRequestIngestRequest();
+        request.setRepositoryId(5L);
+        request.setPrNumber(1);
+        request.setGithubUpdatedAt(java.time.Instant.parse("2026-12-21T09:00:00Z"));
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
+        when(deliveries.claim("ordered")).thenReturn(1);
+        when(pullRequests.findByPrNumberAndRepositoryId(1, 5L)).thenReturn(Optional.of(record));
+
+        service.ingestVerifiedDelivery(request, verified("owner/repo", 1), "ordered");
+
+        var order = inOrder(repositoryService, deliveries, pullRequests);
+        order.verify(repositoryService).getForIngestionOrThrow(5L);
+        order.verify(deliveries).claim("ordered");
+        order.verify(pullRequests).findByPrNumberAndRepositoryId(1, 5L);
+        verify(pullRequests, never()).save(any());
+    }
+
+    @Test
     void invalidDeliveryIdsAreRejectedBeforeClaim() {
         var request = new PullRequestIngestRequest();
         for (String id : new String[]{null, "", " ", "x".repeat(129)}) {
