@@ -338,6 +338,29 @@ class PullRequestServiceTest {
     }
 
     @Test
+    void exactRevisionReplayWithDifferentDeliveryIdDoesNotRescore() throws Exception {
+        var timestamp = java.time.Instant.parse("2026-12-21T10:00:00Z");
+        record.setGithubUpdatedAt(timestamp);
+        record.setHeadSha("head");
+        record.setBaseSha("base");
+        var request = new PullRequestIngestRequest();
+        request.setRepositoryId(5L);
+        request.setPrNumber(1);
+        request.setGithubUpdatedAt(timestamp);
+        request.setHeadSha("head");
+        request.setBaseSha("base");
+        request.setStatus(PrStatus.OPEN);
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
+        when(pullRequests.findByPrNumberAndRepositoryId(1, 5L)).thenReturn(Optional.of(record));
+        when(deliveries.claim("distinct-delivery")).thenReturn(1);
+
+        assertEquals(10L, service.ingestVerifiedDelivery(request, verified("owner/repo", 1), "distinct-delivery").getId());
+        verify(deliveries).claim("distinct-delivery");
+        verify(pullRequests, never()).save(any());
+        verifyNoInteractions(changedFiles, scoreResults, scoreReasons, scoringEngine, auditLogService);
+    }
+
+    @Test
     void deliveryClaimsAndRevisionLookupFollowRepositoryLock() throws Exception {
         record.setGithubUpdatedAt(java.time.Instant.parse("2026-12-21T10:00:00Z"));
         var request = new PullRequestIngestRequest();
