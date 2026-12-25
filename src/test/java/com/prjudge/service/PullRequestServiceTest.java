@@ -276,6 +276,38 @@ class PullRequestServiceTest {
     }
 
     @Test
+    void manualIngestionCannotEstablishTrustedRevisionMetadata() {
+        var request = new PullRequestIngestRequest();
+        request.setRepositoryId(5L);
+        request.setPrNumber(1);
+        request.setTitle("Manual");
+        request.setStatus(PrStatus.MERGED);
+        request.setHeadSha("untrusted-head");
+        request.setBaseSha("untrusted-base");
+        request.setGithubUpdatedAt(java.time.Instant.parse("2099-01-01T00:00:00Z"));
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
+        when(pullRequests.save(any(PullRequestRecord.class))).thenAnswer(invocation -> {
+            PullRequestRecord saved = invocation.getArgument(0);
+            assertNull(saved.getHeadSha());
+            assertNull(saved.getBaseSha());
+            assertNull(saved.getGithubUpdatedAt());
+            saved.setId(11L);
+            return saved;
+        });
+        var score = new com.prjudge.domain.entity.ScoreResult();
+        score.setId(20L);
+        var output = mock(ScoringEngine.ScoringOutput.class);
+        when(output.scoreResult()).thenReturn(score);
+        when(output.reasons()).thenReturn(List.of());
+        when(scoringEngine.score(any(PullRequestRecord.class), anyList())).thenReturn(output);
+        when(scoreResults.save(score)).thenReturn(score);
+
+        assertEquals(11L, service.ingest(request, "creator").getId());
+        verify(repositoryService).assertAccessible(repo, "creator");
+        verifyNoInteractions(deliveries);
+    }
+
+    @Test
     void firstVerifiedSnapshotUpgradesExistingManualRecord() throws Exception {
         assertNull(record.getGithubUpdatedAt());
         assertNull(record.getHeadSha());
@@ -285,7 +317,7 @@ class PullRequestServiceTest {
         request.setPrNumber(1);
         request.setTitle("Updated title");
         request.setStatus(PrStatus.DRAFT);
-        record.setStatus(PrStatus.OPEN);
+        record.setStatus(PrStatus.MERGED);
         request.setHeadSha("new-head");
         request.setBaseSha("new-base");
         request.setGithubUpdatedAt(java.time.Instant.parse("2026-12-21T10:00:00Z"));
