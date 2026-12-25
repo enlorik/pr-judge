@@ -93,6 +93,13 @@ public class PullRequestService {
                     && (request.getGithubUpdatedAt().isBefore(existing.get().getGithubUpdatedAt())
                         || (request.getGithubUpdatedAt().equals(existing.get().getGithubUpdatedAt())
                             && !isSameRevisionMerge(existing.get(), request)))) {
+                if (request.getGithubUpdatedAt().equals(existing.get().getGithubUpdatedAt())
+                        && (!java.util.Objects.equals(request.getHeadSha(), existing.get().getHeadSha())
+                            || !java.util.Objects.equals(request.getBaseSha(), existing.get().getBaseSha())
+                            || request.getStatus() != existing.get().getStatus())) {
+                    log.warn("Ambiguous GitHub revision for repository {} PR #{}; authoritative reconciliation required",
+                            repo.getId(), request.getPrNumber());
+                }
                 return toResponse(existing.get());
             }
             revision = existing.orElse(null);
