@@ -135,6 +135,13 @@ public class RepositoryService {
         return actor.getId();
     }
 
+    /** Acquire the repository row lock inside the caller's ingestion transaction. */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public Repository getForIngestionOrThrow(Long id) {
+        return repositoryRepository.findByIdForIngestion(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Repository", id));
+    }
+
     public Repository getOrThrow(Long id) {
         return repositoryRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Repository", id));

@@ -83,7 +83,7 @@ class PullRequestServiceTest {
 
     @Test
     void ingestDeniedWhenRepositoryNotAccessible() {
-        when(repositoryService.getOrThrow(5L)).thenReturn(repo);
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
         doThrow(new UnauthorizedException("nope")).when(repositoryService).assertAccessible(repo, "outsider");
 
         PullRequestIngestRequest request = new PullRequestIngestRequest();
@@ -161,7 +161,7 @@ class PullRequestServiceTest {
         var request = new PullRequestIngestRequest();
         request.setRepositoryId(5L);
         request.setPrNumber(99);
-        when(repositoryService.getOrThrow(5L)).thenReturn(repo);
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
         assertThrows(UnauthorizedException.class, () -> service.ingestVerifiedWebhook(request, null));
         var wrongRepo = verified("other/repo", 99);
         var wrongNumber = verified("owner/repo", 98);
@@ -178,7 +178,7 @@ class PullRequestServiceTest {
         var request = new PullRequestIngestRequest();
         request.setRepositoryId(5L);
         request.setPrNumber(99);
-        when(repositoryService.getOrThrow(5L)).thenReturn(repo);
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
         when(pullRequests.existsByPrNumberAndRepositoryId(99, 5L)).thenReturn(true);
         var matching = verified("owner/repo", 99);
         assertThrows(com.prjudge.exception.ValidationException.class,
@@ -193,11 +193,311 @@ class PullRequestServiceTest {
         var request = new PullRequestIngestRequest();
         request.setRepositoryId(5L);
         request.setPrNumber(99);
-        when(repositoryService.getOrThrow(5L)).thenReturn(repo);
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
         when(deliveries.claim("duplicate")).thenReturn(0);
         assertNull(service.ingestVerifiedDelivery(request, verified("owner/repo", 99), "duplicate"));
         verify(deliveries).claim("duplicate");
         verifyNoInteractions(pullRequests, changedFiles, scoreResults, scoreReasons, scoringEngine, auditLogService);
+    }
+
+    @Test
+    void olderVerifiedRevisionDoesNotOverwriteOrRescore() throws Exception {
+        record.setGithubUpdatedAt(java.time.Instant.parse("2026-12-21T10:00:00Z"));
+        record.setHeadSha("new-head");
+        var request = new PullRequestIngestRequest();
+        request.setRepositoryId(5L);
+        request.setPrNumber(1);
+        request.setGithubUpdatedAt(java.time.Instant.parse("2026-12-21T09:00:00Z"));
+        request.setHeadSha("old-head");
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
+        when(pullRequests.findByPrNumberAndRepositoryId(1, 5L)).thenReturn(Optional.of(record));
+        when(deliveries.claim("older")).thenReturn(1);
+
+        assertEquals(10L, service.ingestVerifiedDelivery(request, verified("owner/repo", 1), "older").getId());
+        assertEquals("new-head", record.getHeadSha());
+        verify(pullRequests, never()).save(any());
+        verifyNoInteractions(changedFiles, scoreResults, scoreReasons, scoringEngine, auditLogService);
+    }
+
+    @Test
+    void equalTimestampReplayDoesNotOverwriteOrRescore() throws Exception {
+        record.setGithubUpdatedAt(java.time.Instant.parse("2026-12-21T10:00:00Z"));
+        record.setHeadSha("new-head");
+        var request = new PullRequestIngestRequest();
+        request.setRepositoryId(5L);
+        request.setPrNumber(1);
+        request.setGithubUpdatedAt(java.time.Instant.parse("2026-12-21T10:00:00Z"));
+        request.setHeadSha("old-head");
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
+        when(pullRequests.findByPrNumberAndRepositoryId(1, 5L)).thenReturn(Optional.of(record));
+        when(deliveries.claim("equal-replay")).thenReturn(1);
+
+        assertEquals(10L, service.ingestVerifiedDelivery(request, verified("owner/repo", 1), "equal-replay").getId());
+        assertEquals("new-head", record.getHeadSha());
+        verify(pullRequests, never()).save(any());
+        verifyNoInteractions(changedFiles, scoreResults, scoreReasons, scoringEngine, auditLogService);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = PrStatus.class, names = {"OPEN", "CLOSED", "MERGED", "DRAFT"})
+    void newerVerifiedRevisionUpdatesExistingRecordAndRescores(PrStatus status) throws Exception {
+        record.setGithubUpdatedAt(java.time.Instant.parse("2026-12-21T09:00:00Z"));
+        record.setHeadSha("old-head");
+        var request = new PullRequestIngestRequest();
+        request.setRepositoryId(5L);
+        request.setPrNumber(1);
+        request.setTitle("Updated title");
+        request.setStatus(status);
+        record.setStatus(status == PrStatus.OPEN ? PrStatus.CLOSED : PrStatus.OPEN);
+        request.setHeadSha("new-head");
+        request.setBaseSha("new-base");
+        request.setGithubUpdatedAt(java.time.Instant.parse("2026-12-21T10:00:00Z"));
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
+        when(pullRequests.findByPrNumberAndRepositoryId(1, 5L)).thenReturn(Optional.of(record));
+        when(deliveries.claim("newer")).thenReturn(1);
+        when(pullRequests.save(record)).thenReturn(record);
+        var score = new com.prjudge.domain.entity.ScoreResult();
+        score.setId(20L);
+        var output = mock(ScoringEngine.ScoringOutput.class);
+        when(output.scoreResult()).thenReturn(score);
+        when(output.reasons()).thenReturn(List.of());
+        when(scoringEngine.score(eq(record), anyList())).thenReturn(output);
+        when(scoreResults.save(score)).thenReturn(score);
+
+        assertEquals(10L, service.ingestVerifiedDelivery(request, verified("owner/repo", 1), "newer").getId());
+        assertEquals("new-head", record.getHeadSha());
+        assertEquals("new-base", record.getBaseSha());
+        assertEquals("Updated title", record.getTitle());
+        assertEquals(status, record.getStatus());
+        assertEquals(request.getGithubUpdatedAt(), record.getGithubUpdatedAt());
+        verify(pullRequests).save(record);
+        verify(changedFiles).deleteByPullRequestRecordId(10L);
+        verify(scoringEngine).score(eq(record), anyList());
+    }
+
+    @Test
+    void manualIngestionCannotEstablishTrustedRevisionMetadata() {
+        var request = new PullRequestIngestRequest();
+        request.setRepositoryId(5L);
+        request.setPrNumber(1);
+        request.setTitle("Manual");
+        request.setStatus(PrStatus.MERGED);
+        request.setHeadSha("untrusted-head");
+        request.setBaseSha("untrusted-base");
+        request.setGithubUpdatedAt(java.time.Instant.parse("2099-01-01T00:00:00Z"));
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
+        when(pullRequests.save(any(PullRequestRecord.class))).thenAnswer(invocation -> {
+            PullRequestRecord saved = invocation.getArgument(0);
+            assertNull(saved.getHeadSha());
+            assertNull(saved.getBaseSha());
+            assertNull(saved.getGithubUpdatedAt());
+            saved.setId(11L);
+            return saved;
+        });
+        var score = new com.prjudge.domain.entity.ScoreResult();
+        score.setId(20L);
+        var output = mock(ScoringEngine.ScoringOutput.class);
+        when(output.scoreResult()).thenReturn(score);
+        when(output.reasons()).thenReturn(List.of());
+        when(scoringEngine.score(any(PullRequestRecord.class), anyList())).thenReturn(output);
+        when(scoreResults.save(score)).thenReturn(score);
+
+        assertEquals(11L, service.ingest(request, "creator").getId());
+        verify(repositoryService).assertAccessible(repo, "creator");
+        verifyNoInteractions(deliveries);
+    }
+
+    @Test
+    void firstVerifiedSnapshotUpgradesExistingManualRecord() throws Exception {
+        assertNull(record.getGithubUpdatedAt());
+        assertNull(record.getHeadSha());
+        assertNull(record.getBaseSha());
+        var request = new PullRequestIngestRequest();
+        request.setRepositoryId(5L);
+        request.setPrNumber(1);
+        request.setTitle("Updated title");
+        request.setStatus(PrStatus.DRAFT);
+        record.setStatus(PrStatus.MERGED);
+        request.setHeadSha("new-head");
+        request.setBaseSha("new-base");
+        request.setGithubUpdatedAt(java.time.Instant.parse("2026-12-21T10:00:00Z"));
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
+        when(pullRequests.findByPrNumberAndRepositoryId(1, 5L)).thenReturn(Optional.of(record));
+        when(deliveries.claim("manual-upgrade")).thenReturn(1);
+        when(pullRequests.save(record)).thenReturn(record);
+        var score = new com.prjudge.domain.entity.ScoreResult();
+        score.setId(20L);
+        var output = mock(ScoringEngine.ScoringOutput.class);
+        when(output.scoreResult()).thenReturn(score);
+        when(output.reasons()).thenReturn(List.of());
+        when(scoringEngine.score(eq(record), anyList())).thenReturn(output);
+        when(scoreResults.save(score)).thenReturn(score);
+
+        assertEquals(10L, service.ingestVerifiedDelivery(request, verified("owner/repo", 1), "manual-upgrade").getId());
+        assertEquals("new-head", record.getHeadSha());
+        assertEquals("new-base", record.getBaseSha());
+        assertEquals("Updated title", record.getTitle());
+        assertEquals(PrStatus.DRAFT, record.getStatus());
+        assertEquals(request.getGithubUpdatedAt(), record.getGithubUpdatedAt());
+        verify(pullRequests).save(record);
+        verify(changedFiles).deleteByPullRequestRecordId(10L);
+        verify(scoringEngine).score(eq(record), anyList());
+    }
+
+    @Test
+    void sameTimestampSameRevisionMergeUpdatesExistingRecordAndRescores() throws Exception {
+        record.setGithubUpdatedAt(java.time.Instant.parse("2026-12-21T10:00:00Z"));
+        record.setHeadSha("new-head");
+        record.setBaseSha("new-base");
+        var request = new PullRequestIngestRequest();
+        request.setRepositoryId(5L);
+        request.setPrNumber(1);
+        request.setTitle("Updated title");
+        request.setStatus(PrStatus.MERGED);
+        record.setStatus(PrStatus.OPEN);
+        request.setHeadSha("new-head");
+        request.setBaseSha("new-base");
+        request.setGithubUpdatedAt(java.time.Instant.parse("2026-12-21T10:00:00Z"));
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
+        when(pullRequests.findByPrNumberAndRepositoryId(1, 5L)).thenReturn(Optional.of(record));
+        when(deliveries.claim("same-time-merge")).thenReturn(1);
+        when(pullRequests.save(record)).thenReturn(record);
+        var score = new com.prjudge.domain.entity.ScoreResult();
+        score.setId(20L);
+        var output = mock(ScoringEngine.ScoringOutput.class);
+        when(output.scoreResult()).thenReturn(score);
+        when(output.reasons()).thenReturn(List.of());
+        when(scoringEngine.score(eq(record), anyList())).thenReturn(output);
+        when(scoreResults.save(score)).thenReturn(score);
+
+        assertEquals(10L, service.ingestVerifiedDelivery(request, verified("owner/repo", 1), "same-time-merge").getId());
+        assertEquals("new-head", record.getHeadSha());
+        assertEquals("new-base", record.getBaseSha());
+        assertEquals("Updated title", record.getTitle());
+        assertEquals(PrStatus.MERGED, record.getStatus());
+        assertEquals(request.getGithubUpdatedAt(), record.getGithubUpdatedAt());
+        verify(pullRequests).save(record);
+        verify(changedFiles).deleteByPullRequestRecordId(10L);
+        verify(scoringEngine).score(eq(record), anyList());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = PrStatus.class, names = {"OPEN", "CLOSED", "DRAFT"})
+    void equalTimestampCannotUndoMergedRevision(PrStatus status) throws Exception {
+        var timestamp = java.time.Instant.parse("2026-12-21T10:00:00Z");
+        record.setGithubUpdatedAt(timestamp);
+        record.setHeadSha("head");
+        record.setBaseSha("base");
+        record.setStatus(PrStatus.MERGED);
+        var request = new PullRequestIngestRequest();
+        request.setRepositoryId(5L);
+        request.setPrNumber(1);
+        request.setGithubUpdatedAt(timestamp);
+        request.setHeadSha("head");
+        request.setBaseSha("base");
+        request.setStatus(status);
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
+        when(pullRequests.findByPrNumberAndRepositoryId(1, 5L)).thenReturn(Optional.of(record));
+        when(deliveries.claim("late-transition")).thenReturn(1);
+
+        assertEquals(10L, service.ingestVerifiedDelivery(request, verified("owner/repo", 1), "late-transition").getId());
+        assertEquals(PrStatus.MERGED, record.getStatus());
+        verify(pullRequests, never()).save(any());
+        verifyNoInteractions(changedFiles, scoreResults, scoreReasons, scoringEngine, auditLogService);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = PrStatus.class, names = {"OPEN", "CLOSED", "DRAFT"})
+    void newerTimestampCannotUndoMergedRevision(PrStatus status) throws Exception {
+        var timestamp = java.time.Instant.parse("2026-12-21T10:00:00Z");
+        record.setGithubUpdatedAt(timestamp);
+        record.setHeadSha("head");
+        record.setBaseSha("base");
+        record.setStatus(PrStatus.MERGED);
+        var request = new PullRequestIngestRequest();
+        request.setRepositoryId(5L);
+        request.setPrNumber(1);
+        request.setGithubUpdatedAt(timestamp.plusSeconds(1));
+        request.setHeadSha("head");
+        request.setBaseSha("base");
+        request.setStatus(status);
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
+        when(pullRequests.findByPrNumberAndRepositoryId(1, 5L)).thenReturn(Optional.of(record));
+        when(deliveries.claim("newer-transition")).thenReturn(1);
+
+        assertEquals(10L, service.ingestVerifiedDelivery(request, verified("owner/repo", 1), "newer-transition").getId());
+        assertEquals(PrStatus.MERGED, record.getStatus());
+        verify(pullRequests, never()).save(any());
+        verifyNoInteractions(changedFiles, scoreResults, scoreReasons, scoringEngine, auditLogService);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = PrStatus.class, names = {"OPEN", "CLOSED", "DRAFT"})
+    void equalTimestampConflictingNonMergeSnapshotDoesNotGuessOrdering(PrStatus status) throws Exception {
+        var timestamp = java.time.Instant.parse("2026-12-21T10:00:00Z");
+        record.setGithubUpdatedAt(timestamp);
+        record.setHeadSha("head");
+        record.setBaseSha("base");
+        record.setStatus(status == PrStatus.OPEN ? PrStatus.CLOSED : PrStatus.OPEN);
+        var originalStatus = record.getStatus();
+        var request = new PullRequestIngestRequest();
+        request.setRepositoryId(5L);
+        request.setPrNumber(1);
+        request.setGithubUpdatedAt(timestamp);
+        request.setHeadSha("head");
+        request.setBaseSha("base");
+        request.setStatus(status);
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
+        when(pullRequests.findByPrNumberAndRepositoryId(1, 5L)).thenReturn(Optional.of(record));
+        when(deliveries.claim("ambiguous")).thenReturn(1);
+
+        assertEquals(10L, service.ingestVerifiedDelivery(request, verified("owner/repo", 1), "ambiguous").getId());
+        assertEquals(originalStatus, record.getStatus());
+        verify(pullRequests, never()).save(any());
+        verifyNoInteractions(changedFiles, scoreResults, scoreReasons, scoringEngine, auditLogService);
+    }
+
+    @Test
+    void exactRevisionReplayWithDifferentDeliveryIdDoesNotRescore() throws Exception {
+        var timestamp = java.time.Instant.parse("2026-12-21T10:00:00Z");
+        record.setGithubUpdatedAt(timestamp);
+        record.setHeadSha("head");
+        record.setBaseSha("base");
+        var request = new PullRequestIngestRequest();
+        request.setRepositoryId(5L);
+        request.setPrNumber(1);
+        request.setGithubUpdatedAt(timestamp);
+        request.setHeadSha("head");
+        request.setBaseSha("base");
+        request.setStatus(PrStatus.OPEN);
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
+        when(pullRequests.findByPrNumberAndRepositoryId(1, 5L)).thenReturn(Optional.of(record));
+        when(deliveries.claim("distinct-delivery")).thenReturn(1);
+
+        assertEquals(10L, service.ingestVerifiedDelivery(request, verified("owner/repo", 1), "distinct-delivery").getId());
+        verify(deliveries).claim("distinct-delivery");
+        verify(pullRequests, never()).save(any());
+        verifyNoInteractions(changedFiles, scoreResults, scoreReasons, scoringEngine, auditLogService);
+    }
+
+    @Test
+    void deliveryClaimsAndRevisionLookupFollowRepositoryLock() throws Exception {
+        record.setGithubUpdatedAt(java.time.Instant.parse("2026-12-21T10:00:00Z"));
+        var request = new PullRequestIngestRequest();
+        request.setRepositoryId(5L);
+        request.setPrNumber(1);
+        request.setGithubUpdatedAt(java.time.Instant.parse("2026-12-21T09:00:00Z"));
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
+        when(deliveries.claim("ordered")).thenReturn(1);
+        when(pullRequests.findByPrNumberAndRepositoryId(1, 5L)).thenReturn(Optional.of(record));
+
+        service.ingestVerifiedDelivery(request, verified("owner/repo", 1), "ordered");
+
+        var order = inOrder(repositoryService, deliveries, pullRequests);
+        order.verify(repositoryService).getForIngestionOrThrow(5L);
+        order.verify(deliveries).claim("ordered");
+        order.verify(pullRequests).findByPrNumberAndRepositoryId(1, 5L);
+        verify(pullRequests, never()).save(any());
     }
 
     @Test

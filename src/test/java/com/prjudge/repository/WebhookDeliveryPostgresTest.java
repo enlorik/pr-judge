@@ -27,6 +27,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class WebhookDeliveryPostgresTest {
     @Autowired WebhookDeliveryRepository deliveries;
     @Autowired PlatformTransactionManager manager;
+    @Autowired RepositoryRepository repositories;
+    @Autowired PullRequestRepository pullRequests;
+    @Autowired jakarta.persistence.EntityManager entityManager;
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
@@ -78,6 +81,56 @@ class WebhookDeliveryPostgresTest {
         assertFalse(deliveries.existsById(id));
         assertEquals(1, tx.execute(status -> deliveries.claim(id)).intValue());
         assertEquals(0, tx.execute(status -> deliveries.claim(id)).intValue());
+    }
+
+    @Test
+    void repositoryLockSerializesRevisionLookupAcrossTransactions() throws Exception {
+        var tx = new TransactionTemplate(manager);
+        Long repoId = tx.execute(status -> {
+            String name = UUID.randomUUID().toString();
+            var user = com.prjudge.domain.entity.User.builder()
+                    .username(name).email(name + "@example.test").passwordHash("test").role("USER").build();
+            entityManager.persist(user);
+            return repositories.saveAndFlush(com.prjudge.domain.entity.Repository.builder()
+                    .owner("owner").name(name).createdBy(user).build()).getId();
+        });
+        var pool = Executors.newFixedThreadPool(2);
+        var inserted = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var secondStarted = new CountDownLatch(1);
+        try {
+            var first = pool.submit(() -> tx.execute(status -> {
+                var repo = repositories.findByIdForIngestion(repoId).orElseThrow();
+                assertTrue(pullRequests.findByPrNumberAndRepositoryId(1, repoId).isEmpty());
+                var pr = pullRequests.saveAndFlush(com.prjudge.domain.entity.PullRequestRecord.builder()
+                        .repository(repo).prNumber(1).title("revision").headSha("first")
+                        .status(com.prjudge.domain.enums.PrStatus.OPEN).build());
+                inserted.countDown();
+                await(release);
+                return pr.getId();
+            }));
+            await(inserted);
+            var second = pool.submit(() -> tx.execute(status -> {
+                secondStarted.countDown();
+                repositories.findByIdForIngestion(repoId).orElseThrow();
+                var existing = pullRequests.findByPrNumberAndRepositoryId(1, repoId).orElseThrow();
+                assertEquals("first", existing.getHeadSha());
+                existing.setHeadSha("second");
+                return pullRequests.saveAndFlush(existing).getId();
+            }));
+            await(secondStarted);
+            assertThrows(TimeoutException.class, () -> second.get(200, TimeUnit.MILLISECONDS));
+            release.countDown();
+            assertEquals(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
+            tx.executeWithoutResult(status -> {
+                var persisted = pullRequests.findByPrNumberAndRepositoryId(1, repoId).orElseThrow();
+                assertEquals("second", persisted.getHeadSha());
+            });
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+            assertTrue(pool.awaitTermination(15, TimeUnit.SECONDS));
+        }
     }
 
     private static void await(CountDownLatch latch) {
