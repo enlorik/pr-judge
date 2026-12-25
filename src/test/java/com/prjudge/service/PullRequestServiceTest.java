@@ -431,6 +431,32 @@ class PullRequestServiceTest {
         verifyNoInteractions(changedFiles, scoreResults, scoreReasons, scoringEngine, auditLogService);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = PrStatus.class, names = {"OPEN", "CLOSED", "DRAFT"})
+    void equalTimestampConflictingNonMergeSnapshotDoesNotGuessOrdering(PrStatus status) throws Exception {
+        var timestamp = java.time.Instant.parse("2026-12-21T10:00:00Z");
+        record.setGithubUpdatedAt(timestamp);
+        record.setHeadSha("head");
+        record.setBaseSha("base");
+        record.setStatus(status == PrStatus.OPEN ? PrStatus.CLOSED : PrStatus.OPEN);
+        var originalStatus = record.getStatus();
+        var request = new PullRequestIngestRequest();
+        request.setRepositoryId(5L);
+        request.setPrNumber(1);
+        request.setGithubUpdatedAt(timestamp);
+        request.setHeadSha("head");
+        request.setBaseSha("base");
+        request.setStatus(status);
+        when(repositoryService.getForIngestionOrThrow(5L)).thenReturn(repo);
+        when(pullRequests.findByPrNumberAndRepositoryId(1, 5L)).thenReturn(Optional.of(record));
+        when(deliveries.claim("ambiguous")).thenReturn(1);
+
+        assertEquals(10L, service.ingestVerifiedDelivery(request, verified("owner/repo", 1), "ambiguous").getId());
+        assertEquals(originalStatus, record.getStatus());
+        verify(pullRequests, never()).save(any());
+        verifyNoInteractions(changedFiles, scoreResults, scoreReasons, scoringEngine, auditLogService);
+    }
+
     @Test
     void exactRevisionReplayWithDifferentDeliveryIdDoesNotRescore() throws Exception {
         var timestamp = java.time.Instant.parse("2026-12-21T10:00:00Z");
