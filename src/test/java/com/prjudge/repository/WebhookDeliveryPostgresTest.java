@@ -113,12 +113,19 @@ class WebhookDeliveryPostgresTest {
             var second = pool.submit(() -> tx.execute(status -> {
                 secondStarted.countDown();
                 repositories.findByIdForIngestion(repoId).orElseThrow();
-                return pullRequests.findByPrNumberAndRepositoryId(1, repoId).orElseThrow().getId();
+                var existing = pullRequests.findByPrNumberAndRepositoryId(1, repoId).orElseThrow();
+                assertEquals("first", existing.getHeadSha());
+                existing.setHeadSha("second");
+                return pullRequests.saveAndFlush(existing).getId();
             }));
             await(secondStarted);
             assertThrows(TimeoutException.class, () -> second.get(200, TimeUnit.MILLISECONDS));
             release.countDown();
             assertEquals(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
+            tx.executeWithoutResult(status -> {
+                var persisted = pullRequests.findByPrNumberAndRepositoryId(1, repoId).orElseThrow();
+                assertEquals("second", persisted.getHeadSha());
+            });
         } finally {
             release.countDown();
             pool.shutdownNow();
