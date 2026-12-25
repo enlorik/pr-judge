@@ -84,7 +84,8 @@ public class PullRequestService {
         // A verified revision must never overwrite a newer GitHub snapshot.
         if (verifiedWebhook && request.getGithubUpdatedAt() != null) {
             var existing = pullRequestRepository.findByPrNumberAndRepositoryId(request.getPrNumber(), repo.getId());
-            if (existing.isPresent() && existing.get().getStatus() == PrStatus.MERGED
+            if (existing.isPresent() && existing.get().getGithubUpdatedAt() != null
+                    && existing.get().getStatus() == PrStatus.MERGED
                     && request.getStatus() != PrStatus.MERGED) {
                 return toResponse(existing.get());
             }
@@ -102,9 +103,9 @@ public class PullRequestService {
 
         PullRequestRecord pr = PullRequestRecord.builder()
                 .prNumber(request.getPrNumber())
-                .headSha(request.getHeadSha())
-                .baseSha(request.getBaseSha())
-                .githubUpdatedAt(request.getGithubUpdatedAt())
+                .headSha(verifiedWebhook ? request.getHeadSha() : null)
+                .baseSha(verifiedWebhook ? request.getBaseSha() : null)
+                .githubUpdatedAt(verifiedWebhook ? request.getGithubUpdatedAt() : null)
                 .title(request.getTitle())
                 .description(request.getDescription())
                 .authorLogin(request.getAuthorLogin())
