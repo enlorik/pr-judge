@@ -367,7 +367,9 @@ class PullRequestServiceTest {
         var output = mock(ScoringEngine.ScoringOutput.class);
         when(output.scoreResult()).thenReturn(score);
         when(output.reasons()).thenReturn(List.of());
-        when(scoringEngine.score(eq(record), anyList())).thenReturn(output);
+        var file = new com.prjudge.domain.entity.ChangedFile();
+        when(changedFiles.findByPullRequestRecordId(10L)).thenReturn(List.of(file));
+        when(scoringEngine.score(eq(record), eq(List.of(file)))).thenReturn(output);
         when(scoreResults.save(score)).thenReturn(score);
 
         assertEquals(10L, service.ingestVerifiedDelivery(request, verified("owner/repo", 1), "same-time-merge").getId());
@@ -377,8 +379,9 @@ class PullRequestServiceTest {
         assertEquals(PrStatus.MERGED, record.getStatus());
         assertEquals(request.getGithubUpdatedAt(), record.getGithubUpdatedAt());
         verify(pullRequests).save(record);
-        verify(changedFiles).deleteByPullRequestRecordId(10L);
-        verify(scoringEngine).score(eq(record), anyList());
+        verify(changedFiles, never()).deleteByPullRequestRecordId(10L);
+        verify(changedFiles).findByPullRequestRecordId(10L);
+        verify(scoringEngine).score(eq(record), eq(List.of(file)));
     }
 
     @org.junit.jupiter.params.ParameterizedTest
