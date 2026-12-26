@@ -126,6 +126,13 @@ public class PullRequestService {
                 .repository(repo)
                 .build();
 
+        // Empty webhook file lists are not replacement evidence.
+        // Only reuse files when both trusted revision identifiers match.
+        boolean preserveFiles = revision != null && verifiedWebhook
+                && (request.getChangedFiles() == null || request.getChangedFiles().isEmpty())
+                && revision.getHeadSha() != null && revision.getBaseSha() != null
+                && revision.getHeadSha().equals(pr.getHeadSha())
+                && revision.getBaseSha().equals(pr.getBaseSha());
         if (revision != null) {
             revision.setHeadSha(pr.getHeadSha());
             revision.setBaseSha(pr.getBaseSha());
@@ -140,13 +147,17 @@ public class PullRequestService {
             revision.setChangedFilesCount(pr.getChangedFilesCount());
             revision.setLabels(pr.getLabels());
             revision.setStatus(pr.getStatus());
-            changedFileRepository.deleteByPullRequestRecordId(revision.getId());
+            if (!preserveFiles) {
+                changedFileRepository.deleteByPullRequestRecordId(revision.getId());
+            }
             pr = revision;
         }
         PullRequestRecord saved = pullRequestRepository.save(pr);
 
         List<ChangedFile> changedFiles = new ArrayList<>();
-        if (request.getChangedFiles() != null) {
+        if (preserveFiles) {
+            changedFiles.addAll(changedFileRepository.findByPullRequestRecordId(saved.getId()));
+        } else if (request.getChangedFiles() != null) {
             for (ChangedFileDto dto : request.getChangedFiles()) {
                 ChangedFile file = ChangedFile.builder()
                         .filePath(dto.getFilePath())
